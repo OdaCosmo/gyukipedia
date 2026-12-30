@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Eye, Plus, Wand2, X } from 'lucide-react';
 import type { DictionaryEntry, GyukipediaIndex, SubmitEntryPayload } from '../types';
 import { detectUnlinkedMentions } from '../utils/markdown';
@@ -34,6 +34,12 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
       ? initialEntry.reading
       : ''
   );
+  const [autoReading, setAutoReading] = useState(() =>
+    initialTitle ? toHiragana(initialTitle) : ''
+  );
+  const imeReadingRef = useRef('');
+  const imeTitleSnapshotRef = useRef('');
+  const lastCompKanaRef = useRef('');
   const [aliasesText, setAliasesText] = useState((initialEntry?.aliases || []).join(', '));
   const [tags, setTags] = useState<string[]>(initialEntry?.tags || []);
   const [customTag, setCustomTag] = useState('');
@@ -76,10 +82,82 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
     [explanation, existingEntries, title]
   );
 
-  const autoReadingPreview = useMemo(() => {
-    const t = title.trim();
-    return t ? toHiragana(t) : '';
+  // Automatically resolve kanji -> hiragana reading when title changes
+  // Uses IME-captured kana when available, otherwise falls back to /api/reading (kuromoji)
+  useEffect(() => {
+    const clean = title.trim();
+    if (!clean) {
+      setAutoReading('');
+      imeReadingRef.current = '';
+      imeTitleSnapshotRef.current = '';
+      return;
+    }
+
+    // If user typed via IME and title still matches IME-captured text, prefer IME kana
+    if (imeReadingRef.current && imeTitleSnapshotRef.current === clean) {
+      setAutoReading(imeReadingRef.current);
+      return;
+    }
+
+    const hasKanji = /[\u4e00-\u9faf\u3400-\u4dbf々]/.test(clean);
+    if (!hasKanji) {
+      setAutoReading(toHiragana(clean));
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/reading?text=${encodeURIComponent(clean)}`, { signal: controller.signal })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (json && typeof json.reading === 'string' && json.reading.trim()) {
+            setAutoReading(json.reading.trim());
+          } else {
+            setAutoReading(toHiragana(clean));
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setAutoReading(toHiragana(clean));
+          }
+        });
+    }, 180);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [title]);
+
+  const handleTitleCompositionStart = () => {
+    lastCompKanaRef.current = '';
+  };
+
+  const handleTitleCompositionUpdate = (e: React.CompositionEvent<HTMLInputElement>) => {
+    const data = e.data || '';
+    // Capture kana string before IME converts it into kanji
+    if (/^[\u3040-\u30ffーa-zA-Z0-9\s]+$/.test(data)) {
+      lastCompKanaRef.current = toHiragana(data);
+    }
+  };
+
+  const handleTitleCompositionEnd = (e: React.CompositionEvent<HTMLInputElement>) => {
+    const nextTitle = (e.currentTarget.value || '').trim();
+    const captured = lastCompKanaRef.current;
+    if (captured && nextTitle) {
+      const prevTitle = imeTitleSnapshotRef.current;
+      if (prevTitle && nextTitle.startsWith(prevTitle)) {
+        imeReadingRef.current = imeReadingRef.current + captured;
+      } else {
+        imeReadingRef.current = captured;
+      }
+      imeTitleSnapshotRef.current = nextTitle;
+      setAutoReading(imeReadingRef.current);
+    }
+    lastCompKanaRef.current = '';
+  };
+
+  const autoReadingPreview = autoReading || (title.trim() ? toHiragana(title.trim()) : '');
 
   const filledOptionalCount = useMemo(() => {
     let n = 0;
@@ -125,7 +203,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
 
   const markdownPreview = useMemo(() => {
     const cleanTitle = title.trim() || '(未入力)';
-    const finalReading = reading.trim() || toHiragana(cleanTitle);
+    const finalReading = reading.trim() || autoReadingPreview || toHiragana(cleanTitle);
     const aliases = aliasesText
       .split(/[,、]/)
       .map((s) => s.trim())
@@ -154,7 +232,18 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
         : []),
     ];
     return lines.join('\n');
-  }, [title, reading, aliasesText, tags, related, contributor, definition, explanation, initialEntry]);
+  }, [
+    title,
+    reading,
+    autoReadingPreview,
+    aliasesText,
+    tags,
+    related,
+    contributor,
+    definition,
+    explanation,
+    initialEntry,
+  ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -178,7 +267,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
         title: title.trim(),
         definition: definition.trim(),
         explanation: explanation.trim(),
-        reading: reading.trim(),
+        reading: reading.trim() || autoReadingPreview,
         aliases: aliasesText
           .split(/[,、]/)
           .map((s) => s.trim())
@@ -232,7 +321,17 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
             <input
               type="text"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setTitle(v);
+                if (!v.trim()) {
+                  imeReadingRef.current = '';
+                  imeTitleSnapshotRef.current = '';
+                }
+              }}
+              onCompositionStart={handleTitleCompositionStart}
+              onCompositionUpdate={handleTitleCompositionUpdate}
+              onCompositionEnd={handleTitleCompositionEnd}
               placeholder="例: 東大実戦模試"
               required
               autoFocus={!initialTitle}

@@ -12,6 +12,7 @@
   "dependencies": {
     "d3-force": "^3.0.0",
     "gray-matter": "^4.0.3",
+    "kuromoji": "^0.1.2",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

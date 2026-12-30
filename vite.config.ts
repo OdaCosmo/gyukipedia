@@ -3,6 +3,7 @@ import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { autoFillReading, ENTRIES_DIR, slugify, writeIndexFile } from './scripts/build-index.mjs';
+import { textToHiraganaReading } from './scripts/reading-helper.mjs';
 
 function escapeYaml(str: string): string {
   return JSON.stringify(str);
@@ -72,6 +73,25 @@ function gyukipediaLocalApiPlugin(): Plugin {
   return {
     name: 'gyukipedia-local-api',
     configureServer(server) {
+      server.middlewares.use('/api/reading', async (req, res, next) => {
+        if (req.method !== 'GET') {
+          next();
+          return;
+        }
+        try {
+          const url = new URL(req.url || '/', 'http://localhost');
+          const text = url.searchParams.get('text') || '';
+          const reading = await textToHiraganaReading(text);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ reading }));
+        } catch (err) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ error: String(err) }));
+        }
+      });
+
       server.middlewares.use('/api/entries', async (req, res, next) => {
         if (req.method !== 'POST') {
           next();
@@ -102,11 +122,14 @@ function gyukipediaLocalApiPlugin(): Plugin {
           const filePath = path.join(ENTRIES_DIR, `${slug}.md`);
           const isEdit = fs.existsSync(filePath);
 
+          const resolvedReading =
+            String(payload.reading || '').trim() || (await textToHiraganaReading(title));
+
           const markdown = buildEntryMarkdown({
             title,
             definition,
             explanation: payload.explanation,
-            reading: payload.reading,
+            reading: resolvedReading,
             aliases: payload.aliases,
             tags: payload.tags,
             related: payload.related,
