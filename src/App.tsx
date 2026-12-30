@@ -16,43 +16,10 @@ import { GraphView } from './components/GraphView';
 import { EntryView } from './components/EntryView';
 import { SubmitModal } from './components/SubmitModal';
 import { getTagStyle } from './utils/tags';
+import { getAlphabetGroup, getRomajiSortKey } from './utils/romaji';
 
 type ViewMode = 'dictionary' | 'graph';
 type SortMode = 'alpha' | 'degree' | 'updated';
-
-function toHiragana(str: string): string {
-  return str.replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
-}
-
-function getAlphaSortKey(entry: DictionaryEntry): string {
-  const title = entry.title.trim();
-  if (/^[A-Za-z0-9]/.test(title)) {
-    return `0:${title.toLowerCase()}`;
-  }
-  const reading = toHiragana((entry.reading || title).trim());
-  return `1:${reading}`;
-}
-
-function getAlphaGroup(entry: DictionaryEntry): string {
-  const title = entry.title.trim();
-  const firstTitle = title[0] || '';
-  if (/^[A-Za-z]$/.test(firstTitle)) return firstTitle.toUpperCase();
-  if (/^[0-9]$/.test(firstTitle)) return '0-9';
-
-  const hira = toHiragana((entry.reading || title).trim());
-  const ch = hira[0] || '';
-  if ('あいうえおぁぃぅぇぉ'.includes(ch)) return 'あ行';
-  if ('かきくけこがぎぐげご'.includes(ch)) return 'か行';
-  if ('さしすせそざじずぜぞ'.includes(ch)) return 'さ行';
-  if ('たちつてとだぢづでどっ'.includes(ch)) return 'た行';
-  if ('なにぬねの'.includes(ch)) return 'な行';
-  if ('はひふへほばびぶべぼぱぴぷぺぽ'.includes(ch)) return 'は行';
-  if ('まみむめも'.includes(ch)) return 'ま行';
-  if ('やゆよゃゅょ'.includes(ch)) return 'や行';
-  if ('らりるれろ'.includes(ch)) return 'ら行';
-  if ('わをん'.includes(ch)) return 'わ行';
-  return '#';
-}
 
 export const App: React.FC = () => {
   const [data, setData] = useState<GyukipediaIndex | null>(null);
@@ -148,7 +115,10 @@ export const App: React.FC = () => {
 
     return [...list].sort((a, b) => {
       if (sortMode === 'alpha') {
-        return getAlphaSortKey(a).localeCompare(getAlphaSortKey(b), 'ja');
+        return getRomajiSortKey(a.title, a.reading).localeCompare(
+          getRomajiSortKey(b.title, b.reading),
+          'en'
+        );
       }
       if (sortMode === 'degree') return b.degree - a.degree || a.title.localeCompare(b.title, 'ja');
       return b.updatedAt.localeCompare(a.updatedAt);
@@ -161,7 +131,7 @@ export const App: React.FC = () => {
     }
     const groups: { group: string; items: DictionaryEntry[] }[] = [];
     for (const item of filteredEntries) {
-      const g = getAlphaGroup(item);
+      const g = getAlphabetGroup(item.title, item.reading);
       const last = groups[groups.length - 1];
       if (last && last.group === g) {
         last.items.push(item);
@@ -401,7 +371,7 @@ export const App: React.FC = () => {
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
                 aria-label="並び替え"
               >
-                <option value="alpha">A–Z / 五十音順</option>
+                <option value="alpha">A–Z 順（ローマ字）</option>
                 <option value="degree">関連が多い順</option>
                 <option value="updated">更新が新しい順</option>
               </select>

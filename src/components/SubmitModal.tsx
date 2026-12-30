@@ -200,7 +200,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
               />
             </label>
             <label className="field">
-              <span>読みがな（五十音ソート用）</span>
+              <span>読みがな（A–Z 並び替え用）</span>
               <input
                 type="text"
                 value={reading}
