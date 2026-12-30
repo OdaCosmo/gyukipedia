@@ -316,7 +316,9 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
       }
 
       if (data.mode === 'github-pr') {
-        onSaved(null, data.slug, data.prUrl || `PR #${data.prNumber}`);
+        onSaved(null, data.slug, `PR #${data.prNumber}（承認後に自動反映）`);
+      } else if (data.mode === 'github-direct') {
+        onSaved(null, data.slug, 'コミット完了（約1分でサイト反映）');
       } else {
         onSaved(data.index, data.slug, data.fileName);
       }
