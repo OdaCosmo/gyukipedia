@@ -30,13 +30,9 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
   const [definition, setDefinition] = useState(initialEntry?.definition || '');
   const [explanation, setExplanation] = useState(initialEntry?.explanation || '');
   const [reading, setReading] = useState(
-    initialEntry && initialEntry.reading !== toHiragana(initialEntry.title)
-      ? initialEntry.reading
-      : ''
+    initialEntry ? initialEntry.reading : initialTitle ? toHiragana(initialTitle) : ''
   );
-  const [autoReading, setAutoReading] = useState(() =>
-    initialTitle ? toHiragana(initialTitle) : ''
-  );
+  const readingManuallyEditedRef = useRef(Boolean(initialEntry?.reading));
   const imeReadingRef = useRef('');
   const imeTitleSnapshotRef = useRef('');
   const lastCompKanaRef = useRef('');
@@ -82,26 +78,30 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
     [explanation, existingEntries, title]
   );
 
-  // Automatically resolve kanji -> hiragana reading when title changes
-  // Uses IME-captured kana when available, otherwise falls back to /api/reading (kuromoji)
+  // Automatically fill reading input directly as real text when title changes
+  // (unless the user manually edited the reading field)
   useEffect(() => {
     const clean = title.trim();
     if (!clean) {
-      setAutoReading('');
       imeReadingRef.current = '';
       imeTitleSnapshotRef.current = '';
+      if (!readingManuallyEditedRef.current) {
+        setReading('');
+      }
       return;
     }
 
-    // If user typed via IME and title still matches IME-captured text, prefer IME kana
+    if (readingManuallyEditedRef.current) return;
+
+    // If user typed via IME and title still matches IME-captured text, use IME kana
     if (imeReadingRef.current && imeTitleSnapshotRef.current === clean) {
-      setAutoReading(imeReadingRef.current);
+      setReading(imeReadingRef.current);
       return;
     }
 
     const hasKanji = /[\u4e00-\u9faf\u3400-\u4dbf々]/.test(clean);
     if (!hasKanji) {
-      setAutoReading(toHiragana(clean));
+      setReading(toHiragana(clean));
       return;
     }
 
@@ -110,18 +110,19 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
       fetch(`/api/reading?text=${encodeURIComponent(clean)}`, { signal: controller.signal })
         .then((res) => (res.ok ? res.json() : null))
         .then((json) => {
+          if (readingManuallyEditedRef.current) return;
           if (json && typeof json.reading === 'string' && json.reading.trim()) {
-            setAutoReading(json.reading.trim());
+            setReading(json.reading.trim());
           } else {
-            setAutoReading(toHiragana(clean));
+            setReading(toHiragana(clean));
           }
         })
         .catch(() => {
-          if (!controller.signal.aborted) {
-            setAutoReading(toHiragana(clean));
+          if (!controller.signal.aborted && !readingManuallyEditedRef.current) {
+            setReading(toHiragana(clean));
           }
         });
-    }, 180);
+    }, 150);
 
     return () => {
       clearTimeout(timer);
@@ -135,7 +136,6 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
 
   const handleTitleCompositionUpdate = (e: React.CompositionEvent<HTMLInputElement>) => {
     const data = e.data || '';
-    // Capture kana string before IME converts it into kanji
     if (/^[\u3040-\u30ffーa-zA-Z0-9\s]+$/.test(data)) {
       lastCompKanaRef.current = toHiragana(data);
     }
@@ -152,17 +152,17 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
         imeReadingRef.current = captured;
       }
       imeTitleSnapshotRef.current = nextTitle;
-      setAutoReading(imeReadingRef.current);
+      if (!readingManuallyEditedRef.current) {
+        setReading(imeReadingRef.current);
+      }
     }
     lastCompKanaRef.current = '';
   };
 
-  const autoReadingPreview = autoReading || (title.trim() ? toHiragana(title.trim()) : '');
-
   const filledOptionalCount = useMemo(() => {
     let n = 0;
     if (explanation.trim()) n++;
-    if (reading.trim()) n++;
+    if (readingManuallyEditedRef.current && reading.trim()) n++;
     if (tags.length > 0) n++;
     if (related.length > 0) n++;
     if (aliasesText.trim()) n++;
@@ -203,7 +203,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
 
   const markdownPreview = useMemo(() => {
     const cleanTitle = title.trim() || '(未入力)';
-    const finalReading = reading.trim() || autoReadingPreview || toHiragana(cleanTitle);
+    const finalReading = reading.trim() || toHiragana(cleanTitle);
     const aliases = aliasesText
       .split(/[,、]/)
       .map((s) => s.trim())
@@ -235,7 +235,6 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
   }, [
     title,
     reading,
-    autoReadingPreview,
     aliasesText,
     tags,
     related,
@@ -267,7 +266,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
         title: title.trim(),
         definition: definition.trim(),
         explanation: explanation.trim(),
-        reading: reading.trim() || autoReadingPreview,
+        reading: reading.trim(),
         aliases: aliasesText
           .split(/[,、]/)
           .map((s) => s.trim())
@@ -426,17 +425,17 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
                 <label className="field field-optional">
                   <span className="field-label-row">
                     <span>読み仮名</span>
-                    <span className="optional-badge">任意・未入力で自動補完</span>
+                    <span className="optional-badge">任意・自動補完</span>
                   </span>
                   <input
                     type="text"
                     value={reading}
-                    onChange={(e) => setReading(e.target.value)}
-                    placeholder={
-                      autoReadingPreview
-                        ? `未入力なら「${autoReadingPreview}」を自動補完`
-                        : '例: とうだいじっせんもし'
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      readingManuallyEditedRef.current = val.trim().length > 0;
+                      setReading(val);
+                    }}
+                    placeholder="例: とうだいじっせんもし"
                   />
                 </label>
 
