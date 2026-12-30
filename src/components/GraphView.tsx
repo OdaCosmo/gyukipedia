@@ -412,14 +412,14 @@ export const GraphView: React.FC<GraphViewProps> = ({
         'link',
         forceLink<SimNode, SimLink>(simLinks)
           .id((d) => d.id)
-          .distance((l) => (l.kind === 'tag' ? 95 : mode === 'local' ? 88 : 110))
-          .strength((l) => (l.kind === 'tag' ? 0.25 : 0.55))
+          .distance((l) => (l.kind === 'tag' ? 120 : mode === 'local' ? 102 : 140))
+          .strength((l) => (l.kind === 'tag' ? 0.22 : 0.45))
       )
-      .force('charge', forceManyBody().strength(mode === 'local' ? -240 : -320))
+      .force('charge', forceManyBody().strength(mode === 'local' ? -300 : -460))
       .force('center', forceCenter(0, 0))
       .force(
         'collide',
-        forceCollide<SimNode>().radius((d) => nodeRadius(d) + 18)
+        forceCollide<SimNode>().radius((d) => nodeRadius(d) + 32)
       )
       .alphaDecay(0.03)
       .on('tick', () => {
