@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowLeftRight,
   ChevronRight,
   Code2,
   Edit3,
@@ -46,6 +45,29 @@ export const EntryView: React.FC<EntryViewProps> = ({
   const lookup = useMemo(() => buildEntryLookup(allEntries), [allEntries]);
   const bySlug = useMemo(() => new Map(allEntries.map((e) => [e.slug, e])), [allEntries]);
   const blocks = useMemo(() => parseMarkdownBlocks(entry.body), [entry.body]);
+
+  // Unified, deduplicated related terms (outgoing + incoming combined)
+  const relatedEntries = useMemo(() => {
+    const seen = new Set<string>();
+    const list: DictionaryEntry[] = [];
+    for (const slug of entry.resolvedLinks) {
+      if (seen.has(slug)) continue;
+      const target = bySlug.get(slug);
+      if (target) {
+        seen.add(slug);
+        list.push(target);
+      }
+    }
+    for (const b of entry.backlinks) {
+      if (seen.has(b.slug)) continue;
+      const target = bySlug.get(b.slug);
+      if (target) {
+        seen.add(b.slug);
+        list.push(target);
+      }
+    }
+    return list;
+  }, [entry.resolvedLinks, entry.backlinks, bySlug]);
 
   const renderInline = (text: string) => {
     const tokens = tokenizeInline(text);
@@ -214,47 +236,45 @@ export const EntryView: React.FC<EntryViewProps> = ({
         </div>
       )}
 
-      {/* Outgoing Related Links */}
-      {(entry.resolvedLinks.length > 0 || entry.unresolvedLinks.length > 0) && (
-        <section className="link-section">
-          <div className="section-head">
-            <h3>
-              <Link2 size={15} /> 関連する単語 ({entry.resolvedLinks.length + entry.unresolvedLinks.length})
-            </h3>
-            <button type="button" className="text-link" onClick={onOpenGlobalGraph}>
-              <Sparkles size={13} /> 全体グラフで見る
-            </button>
-          </div>
+      {/* Unified Related Terms (outgoing + incoming deduplicated, plus unresolved red links) */}
+      <section className="link-section">
+        <div className="section-head">
+          <h3>
+            <Link2 size={15} /> 関連する単語 ({relatedEntries.length + entry.unresolvedLinks.length})
+          </h3>
+          <button type="button" className="text-link" onClick={onOpenGlobalGraph}>
+            <Sparkles size={13} /> 全体グラフで見る
+          </button>
+        </div>
+        {relatedEntries.length === 0 && entry.unresolvedLinks.length === 0 ? (
+          <p className="empty-hint">まだ関連する単語がありません。</p>
+        ) : (
           <div className="link-cards">
-            {entry.resolvedLinks.map((slug) => {
-              const target = bySlug.get(slug);
-              if (!target) return null;
-              return (
-                <button
-                  key={slug}
-                  type="button"
-                  className="link-card"
-                  onClick={() => onSelectTerm(slug)}
-                >
-                  <div className="link-card-title">{target.title}</div>
-                  <div className="link-card-tags">
-                    {target.tags.map((t) => {
-                      const st = getTagStyle(t);
-                      return (
-                        <span
-                          key={t}
-                          className="tag-pill tiny"
-                          style={{ background: st.bg, borderColor: st.border, color: st.text }}
-                        >
-                          {t}
-                        </span>
-                      );
-                    })}
-                  </div>
-                  <p className="link-card-summary">{target.summary}</p>
-                </button>
-              );
-            })}
+            {relatedEntries.map((target) => (
+              <button
+                key={target.slug}
+                type="button"
+                className="link-card"
+                onClick={() => onSelectTerm(target.slug)}
+              >
+                <div className="link-card-title">{target.title}</div>
+                <div className="link-card-tags">
+                  {target.tags.map((t) => {
+                    const st = getTagStyle(t);
+                    return (
+                      <span
+                        key={t}
+                        className="tag-pill tiny"
+                        style={{ background: st.bg, borderColor: st.border, color: st.text }}
+                      >
+                        {t}
+                      </span>
+                    );
+                  })}
+                </div>
+                <p className="link-card-summary">{target.summary}</p>
+              </button>
+            ))}
 
             {entry.unresolvedLinks.map((ghostTitle) => (
               <button
@@ -270,46 +290,6 @@ export const EntryView: React.FC<EntryViewProps> = ({
                 <p className="link-card-summary">
                   まだ辞典に登録されていません。クリックして最初の解説を書く →
                 </p>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Backlinks (Obsidian Linked Mentions) */}
-      <section className="link-section">
-        <div className="section-head">
-          <h3>
-            <ArrowLeftRight size={15} /> この語に言及している単語 / 被リンク ({entry.backlinks.length})
-          </h3>
-        </div>
-        {entry.backlinks.length === 0 ? (
-          <p className="empty-hint">まだ他の単語からリンクされていません。</p>
-        ) : (
-          <div className="link-cards">
-            {entry.backlinks.map((b) => (
-              <button
-                key={b.slug}
-                type="button"
-                className="link-card backlink-card"
-                onClick={() => onSelectTerm(b.slug)}
-              >
-                <div className="link-card-title">{b.title}</div>
-                <div className="link-card-tags">
-                  {b.tags.map((t) => {
-                    const st = getTagStyle(t);
-                    return (
-                      <span
-                        key={t}
-                        className="tag-pill tiny"
-                        style={{ background: st.bg, borderColor: st.border, color: st.text }}
-                      >
-                        {t}
-                      </span>
-                    );
-                  })}
-                </div>
-                <p className="link-card-summary">{b.summary}</p>
               </button>
             ))}
           </div>
