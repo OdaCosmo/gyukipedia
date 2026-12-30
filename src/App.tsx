@@ -507,7 +507,7 @@ export const App: React.FC = () => {
               selectTerm(savedSlug);
               showToastMessage(`保存完了: ${info} を更新し、グラフを再構築しました！`);
             } else {
-              showToastMessage(`提案を受け付けました！（${info}）承認後に自動反映されます`);
+              showToastMessage(`送信完了: ${info}`);
             }
           }}
         />

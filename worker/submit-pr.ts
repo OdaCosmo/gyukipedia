@@ -219,8 +219,9 @@ export default {
       .filter(Boolean)
       .slice(0, 10);
 
-    const slug = makeSafeSlug(payload.slug, title, reading);
-    const filePath = `entries/${slug}.md`;
+    const isExplicitEdit = Boolean(payload.slug?.trim());
+    let slug = makeSafeSlug(payload.slug, title, reading);
+    let filePath = `entries/${slug}.md`;
 
     const owner = env.GITHUB_OWNER || 'OdaCosmo';
     const repo = env.GITHUB_REPO || 'gyukipedia';
@@ -231,6 +232,10 @@ export default {
       'User-Agent': 'gyukipedia-worker',
       'Content-Type': 'application/json',
       'X-GitHub-Api-Version': '2022-11-28',
+    };
+    const commitIdentity = {
+      name: 'OdaCosmo',
+      email: '338553127+OdaCosmo@users.noreply.github.com',
     };
 
     // 1. Check main branch head SHA
@@ -250,7 +255,13 @@ export default {
     });
     if (existingRes.ok) {
       const existingJson = (await existingRes.json()) as { sha?: string };
-      existingSha = existingJson.sha;
+      if (isExplicitEdit) {
+        existingSha = existingJson.sha;
+      } else {
+        // Avoid accidentally overwriting an existing entry on slug collision for a new term
+        slug = `${slug}-${Date.now().toString(36).slice(-4)}`;
+        filePath = `entries/${slug}.md`;
+      }
     }
     const isEdit = Boolean(existingSha);
 
@@ -286,6 +297,8 @@ export default {
           message: isEdit ? `entry: update ${title}` : `entry: add ${title}`,
           content: contentBase64,
           branch: 'main',
+          author: commitIdentity,
+          committer: commitIdentity,
           ...(existingSha ? { sha: existingSha } : {}),
         }),
       });
@@ -323,6 +336,8 @@ export default {
         message: isEdit ? `entry: update ${title}` : `entry: add ${title}`,
         content: contentBase64,
         branch: branchName,
+        author: commitIdentity,
+        committer: commitIdentity,
         ...(existingSha ? { sha: existingSha } : {}),
       }),
     });
