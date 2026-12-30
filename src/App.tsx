@@ -1,0 +1,529 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Dice5,
+  Filter,
+  GitBranch,
+  Network,
+  Plus,
+  Search,
+  Sparkles,
+  Tag,
+  X,
+} from 'lucide-react';
+import type { DictionaryEntry, GyukipediaIndex } from './types';
+import { GraphView } from './components/GraphView';
+import { EntryView } from './components/EntryView';
+import { SubmitModal } from './components/SubmitModal';
+import { getTagStyle } from './utils/tags';
+
+type ViewMode = 'dictionary' | 'graph';
+type SortMode = 'degree' | 'reading' | 'updated';
+
+export const App: React.FC = () => {
+  const [data, setData] = useState<GyukipediaIndex | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState<ViewMode>('dictionary');
+  const [activeSlug, setActiveSlug] = useState<string | null>(null);
+  const [trail, setTrail] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [sortMode, setSortMode] = useState<SortMode>('degree');
+
+  // Graph View toggles (Obsidian-style)
+  const [showTagNodes, setShowTagNodes] = useState(false);
+  const [showGhostNodes, setShowGhostNodes] = useState(true);
+  const [localDepth, setLocalDepth] = useState<1 | 2>(1);
+
+  // Submit / Edit modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<DictionaryEntry | null>(null);
+  const [prefillTitle, setPrefillTitle] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('./data/index.json')
+      .then((res) => res.json())
+      .then((json: GyukipediaIndex) => {
+        setData(json);
+        if (json.entries.length > 0) {
+          const initial =
+            json.entries.find((e) => e.slug === 'clown-crashout') || json.entries[0];
+          setActiveSlug(initial.slug);
+          setTrail([initial.slug]);
+        }
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const showToastMessage = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4000);
+  };
+
+  const selectTerm = (slug: string) => {
+    setActiveSlug(slug);
+    setViewMode('dictionary');
+    setTrail((prev) => (prev[prev.length - 1] === slug ? prev : [...prev, slug]));
+  };
+
+  const toggleTagFilter = (tag: string) => {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  const openNewTermModal = (title = '') => {
+    setEditingEntry(null);
+    setPrefillTitle(title);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (entry: DictionaryEntry) => {
+    setEditingEntry(entry);
+    setPrefillTitle('');
+    setModalOpen(true);
+  };
+
+  const pickRandomTerm = () => {
+    if (!data || data.entries.length === 0) return;
+    const pool =
+      data.entries.length > 1
+        ? data.entries.filter((e) => e.slug !== activeSlug)
+        : data.entries;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    selectTerm(picked.slug);
+  };
+
+  const filteredEntries = useMemo(() => {
+    if (!data) return [];
+    const q = searchQuery.trim().toLowerCase();
+    const list = data.entries.filter((e) => {
+      if (selectedTags.length > 0 && !e.tags.some((t) => selectedTags.includes(t))) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        e.title.toLowerCase().includes(q) ||
+        e.reading.toLowerCase().includes(q) ||
+        e.aliases.some((a) => a.toLowerCase().includes(q)) ||
+        e.tags.some((t) => t.toLowerCase().includes(q)) ||
+        e.body.toLowerCase().includes(q)
+      );
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortMode === 'degree') return b.degree - a.degree || a.title.localeCompare(b.title, 'ja');
+      if (sortMode === 'reading') {
+        return (a.reading || a.title).localeCompare(b.reading || b.title, 'ja');
+      }
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+  }, [data, searchQuery, selectedTags, sortMode]);
+
+  const activeEntry = useMemo(() => {
+    if (!data || !activeSlug) return null;
+    return data.entries.find((e) => e.slug === activeSlug) || data.entries[0] || null;
+  }, [data, activeSlug]);
+
+  if (loading || !data) {
+    return (
+      <div className="loading-screen">
+        <Sparkles size={22} />
+        <span>Gyukipedia を読み込み中...</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      {/* Top Navigation Bar */}
+      <header className="topbar">
+        <div className="brand" onClick={() => setViewMode('dictionary')}>
+          <div className="brand-mark">G</div>
+          <div>
+            <div className="brand-name">Gyukipedia</div>
+            <div className="brand-sub">クラウン発狂辞典 Interactive MVP</div>
+          </div>
+        </div>
+
+        <nav className="mode-tabs" aria-label="表示モード">
+          <button
+            type="button"
+            className={`mode-tab ${viewMode === 'dictionary' ? 'active' : ''}`}
+            onClick={() => setViewMode('dictionary')}
+          >
+            <BookOpen size={15} />
+            辞典ビュー
+          </button>
+          <button
+            type="button"
+            className={`mode-tab ${viewMode === 'graph' ? 'active' : ''}`}
+            onClick={() => setViewMode('graph')}
+          >
+            <Network size={15} />
+            全体グラフ
+            <span className="tab-badge">{data.stats.totalEntries}</span>
+          </button>
+        </nav>
+
+        <div className="topbar-actions">
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={pickRandomTerm}
+            title="ランダムに1語ひく"
+          >
+            <Dice5 size={15} />
+            <span className="hide-sm">ランダム</span>
+          </button>
+          <button type="button" className="btn primary" onClick={() => openNewTermModal()}>
+            <Plus size={15} />
+            新語を追加
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      {viewMode === 'graph' ? (
+        <main className="global-graph-layout">
+          <aside className="graph-sidebar">
+            <div className="sidebar-section">
+              <div className="search-box">
+                <Search size={14} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="グラフ内の単語をハイライト..."
+                />
+                {searchQuery && (
+                  <button type="button" className="clear-btn" onClick={() => setSearchQuery('')}>
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="sidebar-section">
+              <div className="sidebar-label">
+                <Filter size={13} /> 表示オプション（Obsidian風）
+              </div>
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  checked={showTagNodes}
+                  onChange={(e) => setShowTagNodes(e.target.checked)}
+                />
+                <span>タグをハブノードとして表示</span>
+              </label>
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  checked={showGhostNodes}
+                  onChange={(e) => setShowGhostNodes(e.target.checked)}
+                />
+                <span>未登録語（赤リンク）を表示</span>
+              </label>
+            </div>
+
+            <div className="sidebar-section">
+              <div className="sidebar-label-row">
+                <span className="sidebar-label">
+                  <Tag size={13} /> タグ絞り込み
+                </span>
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    className="text-link tiny"
+                    onClick={() => setSelectedTags([])}
+                  >
+                    解除
+                  </button>
+                )}
+              </div>
+              <div className="tag-list-wrap">
+                {data.tags.map((t) => {
+                  const st = getTagStyle(t.name);
+                  const active = selectedTags.includes(t.name);
+                  return (
+                    <button
+                      key={t.name}
+                      type="button"
+                      className={`tag-pill clickable ${active ? 'active-ring' : ''}`}
+                      style={{ background: st.bg, borderColor: active ? st.dot : st.border, color: st.text }}
+                      onClick={() => toggleTagFilter(t.name)}
+                    >
+                      <span className="tag-dot" style={{ background: st.dot }} />
+                      {t.name}
+                      <span className="tag-count">{t.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="sidebar-section stats-box">
+              <div>
+                <span>登録語</span>
+                <strong>{data.stats.totalEntries}</strong>
+              </div>
+              <div>
+                <span>関連リンク</span>
+                <strong>{data.stats.totalLinks}</strong>
+              </div>
+              <div>
+                <span>未登録(赤)</span>
+                <strong className="accent-red">{data.stats.totalGhosts}</strong>
+              </div>
+            </div>
+
+            <div className="graph-legend">
+              <div className="legend-item">
+                <span className="legend-dot solid" /> 登録済み単語（大きさ＝リンク数）
+              </div>
+              <div className="legend-item">
+                <span className="legend-dot ghost" /> 未登録語（クリックで新規登録）
+              </div>
+              <div className="legend-item">
+                <span className="legend-dot diamond" /> タグノード（ON時表示）
+              </div>
+            </div>
+          </aside>
+
+          <section className="global-graph-stage">
+            <GraphView
+              nodes={data.graph.nodes}
+              edges={data.graph.edges}
+              mode="global"
+              activeSlug={activeSlug}
+              selectedTags={selectedTags}
+              showTagNodes={showTagNodes}
+              showGhostNodes={showGhostNodes}
+              searchQuery={searchQuery}
+              onSelectTerm={selectTerm}
+              onSelectTag={toggleTagFilter}
+              onCreateGhost={(ghostTitle) => openNewTermModal(ghostTitle)}
+            />
+          </section>
+        </main>
+      ) : (
+        <main className="dictionary-layout">
+          {/* Left Pane: Search, Tags, Term List */}
+          <aside className="left-sidebar">
+            <div className="sidebar-section">
+              <div className="search-box">
+                <Search size={14} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="単語・読み・本文を検索..."
+                />
+                {searchQuery && (
+                  <button type="button" className="clear-btn" onClick={() => setSearchQuery('')}>
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="sidebar-section">
+              <div className="sidebar-label-row">
+                <span className="sidebar-label">
+                  <Tag size={12} /> ジャンル
+                </span>
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    className="text-link tiny"
+                    onClick={() => setSelectedTags([])}
+                  >
+                    すべて表示
+                  </button>
+                )}
+              </div>
+              <div className="tag-list-wrap">
+                {data.tags.map((t) => {
+                  const st = getTagStyle(t.name);
+                  const active = selectedTags.includes(t.name);
+                  return (
+                    <button
+                      key={t.name}
+                      type="button"
+                      className={`tag-pill clickable ${active ? 'active-ring' : ''}`}
+                      style={{
+                        background: st.bg,
+                        borderColor: active ? st.dot : st.border,
+                        color: st.text,
+                      }}
+                      onClick={() => toggleTagFilter(t.name)}
+                    >
+                      <span className="tag-dot" style={{ background: st.dot }} />
+                      {t.name}
+                      <span className="tag-count">{t.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="list-toolbar">
+              <span>{filteredEntries.length} 語</span>
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                aria-label="並び替え"
+              >
+                <option value="degree">関連が多い順</option>
+                <option value="reading">五十音順</option>
+                <option value="updated">更新が新しい順</option>
+              </select>
+            </div>
+
+            <div className="entry-list">
+              {filteredEntries.map((item) => {
+                const isActive = activeEntry?.slug === item.slug;
+                return (
+                  <button
+                    key={item.slug}
+                    type="button"
+                    className={`entry-list-item ${isActive ? 'active' : ''}`}
+                    onClick={() => selectTerm(item.slug)}
+                  >
+                    <div className="entry-list-top">
+                      <strong>{item.title}</strong>
+                      <span className="degree-badge" title="関連リンク数">
+                        {item.degree}
+                      </span>
+                    </div>
+                    <div className="entry-list-tags">
+                      {item.tags.slice(0, 3).map((t) => {
+                        const st = getTagStyle(t);
+                        return (
+                          <span
+                            key={t}
+                            className="mini-dot-label"
+                            style={{ color: st.text }}
+                          >
+                            <span className="tag-dot" style={{ background: st.dot }} />
+                            {t}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </button>
+                );
+              })}
+
+              {filteredEntries.length === 0 && (
+                <div className="empty-list">
+                  <p>該当する単語がありません</p>
+                  {searchQuery.trim() && (
+                    <button
+                      type="button"
+                      className="btn secondary small"
+                      onClick={() => openNewTermModal(searchQuery.trim())}
+                    >
+                      <Plus size={13} /> 「{searchQuery.trim()}」を新規登録
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </aside>
+
+          {/* Center Pane: Dictionary Article */}
+          <section className="center-pane">
+            {activeEntry && (
+              <EntryView
+                entry={activeEntry}
+                allEntries={data.entries}
+                trail={trail}
+                onSelectTerm={selectTerm}
+                onSelectTag={(tag) => {
+                  setSelectedTags([tag]);
+                }}
+                onEditEntry={openEditModal}
+                onCreateGhost={(ghostTitle) => openNewTermModal(ghostTitle)}
+                onOpenGlobalGraph={() => setViewMode('graph')}
+              />
+            )}
+          </section>
+
+          {/* Right Pane: Obsidian-style Local Graph */}
+          <aside className="right-sidebar">
+            <div className="local-graph-header">
+              <div className="local-graph-title">
+                <GitBranch size={14} />
+                <span>ローカルグラフ</span>
+              </div>
+              <div className="depth-switch" title="探索の深さ">
+                <button
+                  type="button"
+                  className={localDepth === 1 ? 'active' : ''}
+                  onClick={() => setLocalDepth(1)}
+                >
+                  1ホップ
+                </button>
+                <button
+                  type="button"
+                  className={localDepth === 2 ? 'active' : ''}
+                  onClick={() => setLocalDepth(2)}
+                >
+                  2ホップ
+                </button>
+              </div>
+            </div>
+
+            <div className="local-graph-stage">
+              <GraphView
+                nodes={data.graph.nodes}
+                edges={data.graph.edges}
+                mode="local"
+                activeSlug={activeEntry?.slug}
+                localDepth={localDepth}
+                showTagNodes={false}
+                showGhostNodes={true}
+                onSelectTerm={selectTerm}
+                onCreateGhost={(ghostTitle) => openNewTermModal(ghostTitle)}
+              />
+            </div>
+
+            <div className="local-graph-footer">
+              <span>ノードをクリックすると中心を切り替えて追跡できます</span>
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => setViewMode('graph')}
+              >
+                全体グラフを開く →
+              </button>
+            </div>
+          </aside>
+        </main>
+      )}
+
+      {/* Submit / Edit Modal */}
+      {modalOpen && (
+        <SubmitModal
+          existingEntries={data.entries}
+          existingTags={data.tags.map((t) => t.name)}
+          initialEntry={editingEntry}
+          initialTitle={prefillTitle}
+          onClose={() => setModalOpen(false)}
+          onSaved={(newIndex, savedSlug, fileName) => {
+            setData(newIndex);
+            setModalOpen(false);
+            selectTerm(savedSlug);
+            showToastMessage(`保存完了: ${fileName} を更新し、グラフを再構築しました！`);
+          }}
+        />
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+};
+
+export default App;
