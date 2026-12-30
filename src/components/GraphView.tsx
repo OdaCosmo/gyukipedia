@@ -333,15 +333,15 @@ export const GraphView: React.FC<GraphViewProps> = ({
           ctx.stroke();
         }
 
-        // Labels
+        // Labels (scale threshold for large graphs so 170+ nodes stay clean)
+        const isLargeGraph = mode === 'global' && simNodesRef.current.length > 50;
         const showLabel =
           mode === 'local' ||
-          k >= 0.72 ||
           isHovered ||
           isActive ||
           matchesSearch ||
-          n.degree >= 4 ||
-          n.type === 'tag';
+          n.type === 'tag' ||
+          (isLargeGraph ? k >= 0.95 || n.degree >= 6 : k >= 0.72 || n.degree >= 4);
 
         if (showLabel) {
           const fontSize = Math.max(10, Math.min(13.5, 11.5 / Math.sqrt(k)));
@@ -379,10 +379,11 @@ export const GraphView: React.FC<GraphViewProps> = ({
   useEffect(() => {
     const prevPositions = new Map(simNodesRef.current.map((n) => [n.id, { x: n.x, y: n.y }]));
 
+    const isLarge = mode === 'global' && visibleNodes.length > 50;
     const simNodes: SimNode[] = visibleNodes.map((n, idx) => {
       const prev = prevPositions.get(n.id);
       const angle = (idx / Math.max(1, visibleNodes.length)) * Math.PI * 2;
-      const spread = mode === 'local' ? 70 : 140;
+      const spread = mode === 'local' ? 70 : isLarge ? 320 : 140;
       return {
         ...n,
         x: prev ? prev.x : Math.cos(angle) * spread,
@@ -402,7 +403,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
     transformRef.current = {
       x: size.width / 2,
       y: size.height / 2,
-      k: mode === 'local' ? 1 : 0.95,
+      k: mode === 'local' ? 1 : isLarge ? 0.56 : 0.95,
     };
 
     simRef.current?.stop();
@@ -412,14 +413,14 @@ export const GraphView: React.FC<GraphViewProps> = ({
         'link',
         forceLink<SimNode, SimLink>(simLinks)
           .id((d) => d.id)
-          .distance((l) => (l.kind === 'tag' ? 120 : mode === 'local' ? 102 : 140))
-          .strength((l) => (l.kind === 'tag' ? 0.22 : 0.45))
+          .distance((l) => (l.kind === 'tag' ? 130 : mode === 'local' ? 102 : isLarge ? 120 : 140))
+          .strength((l) => (l.kind === 'tag' ? 0.18 : isLarge ? 0.35 : 0.45))
       )
-      .force('charge', forceManyBody().strength(mode === 'local' ? -300 : -460))
+      .force('charge', forceManyBody().strength(mode === 'local' ? -300 : isLarge ? -360 : -460))
       .force('center', forceCenter(0, 0))
       .force(
         'collide',
-        forceCollide<SimNode>().radius((d) => nodeRadius(d) + 32)
+        forceCollide<SimNode>().radius((d) => nodeRadius(d) + (isLarge ? 20 : 32))
       )
       .alphaDecay(0.03)
       .on('tick', () => {

@@ -49,7 +49,9 @@ export const App: React.FC = () => {
         setData(json);
         if (json.entries.length > 0) {
           const initial =
-            json.entries.find((e) => e.slug === 'clown-crashout') || json.entries[0];
+            json.entries.find((e) => e.slug === 'gyurareru') ||
+            json.entries.find((e) => e.slug === 'piero') ||
+            json.entries[0];
           setActiveSlug(initial.slug);
           setTrail([initial.slug]);
         }

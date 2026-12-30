@@ -1,39 +1,51 @@
 const PRESET_TAG_COLORS: Record<string, { dot: string; bg: string; border: string; text: string }> = {
-  学歴: {
+  'スラング・文化': {
+    dot: '#fb7185',
+    bg: 'rgba(251, 113, 133, 0.14)',
+    border: 'rgba(251, 113, 133, 0.42)',
+    text: '#fda4af',
+  },
+  '学歴・受験': {
     dot: '#f59e0b',
     bg: 'rgba(245, 158, 11, 0.14)',
-    border: 'rgba(245, 158, 11, 0.4)',
+    border: 'rgba(245, 158, 11, 0.42)',
     text: '#fcd34d',
-  },
-  AI: {
-    dot: '#22d3ee',
-    bg: 'rgba(34, 211, 238, 0.14)',
-    border: 'rgba(34, 211, 238, 0.4)',
-    text: '#67e8f9',
   },
   資格: {
     dot: '#34d399',
     bg: 'rgba(52, 211, 153, 0.14)',
-    border: 'rgba(52, 211, 153, 0.4)',
+    border: 'rgba(52, 211, 153, 0.42)',
     text: '#6ee7b7',
   },
-  キャリア: {
+  'キャリア・資産': {
     dot: '#a78bfa',
     bg: 'rgba(167, 139, 250, 0.15)',
-    border: 'rgba(167, 139, 250, 0.42)',
+    border: 'rgba(167, 139, 250, 0.44)',
     text: '#c4b5fd',
   },
-  構文: {
-    dot: '#fb7185',
-    bg: 'rgba(251, 113, 133, 0.14)',
-    border: 'rgba(251, 113, 133, 0.4)',
-    text: '#fda4af',
+  '恋愛・人間関係': {
+    dot: '#f472b6',
+    bg: 'rgba(244, 114, 182, 0.14)',
+    border: 'rgba(244, 114, 182, 0.42)',
+    text: '#f9a8d4',
   },
-  ネット文化: {
+  '〇〇理論': {
     dot: '#60a5fa',
     bg: 'rgba(96, 165, 250, 0.14)',
-    border: 'rgba(96, 165, 250, 0.4)',
+    border: 'rgba(96, 165, 250, 0.42)',
     text: '#93c5fd',
+  },
+  'AI・終末論': {
+    dot: '#22d3ee',
+    bg: 'rgba(34, 211, 238, 0.14)',
+    border: 'rgba(34, 211, 238, 0.42)',
+    text: '#67e8f9',
+  },
+  処方薬: {
+    dot: '#fb923c',
+    bg: 'rgba(251, 146, 60, 0.14)',
+    border: 'rgba(251, 146, 60, 0.42)',
+    text: '#fdba74',
   },
   未登録: {
     dot: '#f43f5e',

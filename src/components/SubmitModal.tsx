@@ -14,7 +14,15 @@ interface SubmitModalProps {
   onSaved: (newIndex: GyukipediaIndex, savedSlug: string, fileName: string) => void;
 }
 
-const DEFAULT_TAG_SUGGESTIONS = ['学歴', 'AI', '資格', 'キャリア', '構文', 'ネット文化'];
+const DEFAULT_TAG_SUGGESTIONS = [
+  'スラング・文化',
+  '学歴・受験',
+  '資格',
+  'キャリア・資産',
+  '恋愛・人間関係',
+  '〇〇理論',
+  'AI・終末論',
+];
 
 export const SubmitModal: React.FC<SubmitModalProps> = ({
   existingEntries,
