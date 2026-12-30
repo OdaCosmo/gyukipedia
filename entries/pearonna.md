@@ -3,8 +3,6 @@ title: "ペアロンナ"
 reading: "ぺあろんな"
 tags:
   - "恋愛・人間関係"
-related:
-  - "[[ピエロンナ]]"
 updated_at: "2026-12-30"
 ---
 

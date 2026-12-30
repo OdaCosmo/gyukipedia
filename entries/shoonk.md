@@ -3,8 +3,6 @@ title: "sョーンk"
 reading: "shoonk"
 tags:
   - "学歴・受験"
-related:
-  - "[[第二関西速度]]"
 updated_at: "2026-12-30"
 ---
 

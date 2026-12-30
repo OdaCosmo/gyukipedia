@@ -3,8 +3,6 @@ title: "上の世界"
 reading: "うえのせかい"
 tags:
   - "キャリア・資産"
-related:
-  - "[[t／k／s]]"
 updated_at: "2026-12-30"
 ---
 

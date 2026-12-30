@@ -3,8 +3,6 @@ title: "都心四区"
 reading: "としんよんく"
 tags:
   - "キャリア・資産"
-related:
-  - "[[t／k／s]]"
 updated_at: "2026-12-30"
 ---
 

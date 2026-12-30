@@ -3,8 +3,6 @@ title: "文化祭チケット"
 reading: "ぶんかさいちけっと"
 tags:
   - "AI・終末論"
-related:
-  - "[[ヌクモリン]]"
 updated_at: "2026-12-30"
 ---
 

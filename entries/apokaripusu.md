@@ -3,8 +3,6 @@ title: "アポカリプス"
 reading: "あぽかりぷす"
 tags:
   - "学歴・受験"
-related:
-  - "[[公遺症]]"
 updated_at: "2026-12-30"
 ---
 

@@ -310,64 +310,6 @@ function splitFirstSentence(paragraph) {
   return { definition: clean, explanation: '' };
 }
 
-// Curated thematic & conceptual clusters from the dictionary itself
-const SEMANTIC_CLUSTERS = [
-  ['ピエロ', 'ゲチ', 'どうなんだ', 'たまらない', 'おれおま', '露悪', '敵一覧表', '思想捻転', 'ユダ', 'シャオ'],
-  ['和歌李真下', '尾根害死魔巣', '湯茶駄目四', '鷲谷内海', 'ポワイ', 'ゾォ', '〇〇ヤマト', '話終わる', 'なんでもありか‼️'],
-  ['エッジ', 'タマカクエッジ逆数理論', '魂の格', 'acmenate', '鍼灸理論'],
-  ['原義', 'ギュられる', '血尿ドリンクバー', 'ガンダム弁'],
-  ['無キャ', '無キャング＋', '無キャップル', '偽装趣味', 'あらすじ理論', '発狂郊外', 'キョハ'],
-  ['コウリッチュー', 'アポカリプス', '公遺症', '内申美人／内申醜女', 'あっくん', '波動'],
-  ['種類物男子校', '御三卿', 'メイモン', '足湯', '中受発狂界隈', 'セルフ男子校'],
-  ['地頭限界', 'ジアゲンタウン', '運ガキ', '発音の階級検問', '日本史虐待'],
-  ['貫通', '所詮地方大', '鴨川芸', 'Ⓡ大', 'ヴォル大', '日金麻巣', '茗荷谷', '絶命館', '低学校', '覇王学部', '本質', 'シャマゲーター'],
-  ['イクーイク', '漫画', '海鮮弁', 'ガンダム弁', 'ムシームシ／ユシーユシ', 'まんまる'],
-  ['t／k／s', 'sョーンk', '第二関西速度', '旧家族', 'た東バ引', '上の世界', '都心四区', '階級上昇負荷', '見てるか中学生の俺'],
-  ['神の騎士団', 'カイカンチュア', '進撃の巨人', 'ソルーソル', 'エリサラ馬力', 'ピチュー理論'],
-  ['発達特性の鼠返し', 'シャカチカ', '僻地でラジオ体操', '2年目毒親', '飲み会の鳥刺し禁止令'],
-  ['血尿ドリンクバー', 'ガショリン', '幻資痛', '独房', 'アマンレジデンス', 'ホワイトカラー密集マンション'],
-  ['実家塹壕戦', '死の舞踏', '給料と資産の二重心中', 'セルフ生前贈与理論'],
-  ['億っている', '親金ブースト', 'こどもNISA格差', '運ガキ'],
-  ['資本集約型JTC', 'ジオアービトラージ理論', 'アビトられる'],
-  ['ピエロンナ', 'ゲチモンナ', 'キャワ', 'サピオンナ', 'オンイモ', 'ペアロンナ', 'ゼクシィ持ってイキ告'],
-  ['ピエメーター', 'ピエメーターホモバトル', 'TQ', '竹馬', '砂異射精留', '同伴者学歴決済', '末代サンバ'],
-  ['武蔵理論', 'シン武蔵理論', 'まんまる', '試行回数理論', 'プリクラ理論'],
-  ['地獄理論', 'ヤジロベー理論', '嫉妬「させられる」理論／嫉妬「できない」', '気圧理論', '大義名分理論', '神経衰弱理論'],
-  ['世界ランク理論', '北岳理論', 'カニカマ理論', 'アンロック理論', 'ライオンキング理論', '糸電話理論', 'シラスウナギ理論', '盆栽理論', '岩倉具視理論'],
-  ['顔面テンソル理論', '眞子さま理論', '孔雀理論', 'アンティーク理論', 'メタプラ理論', 'チャージスポット理論', '肉じゃが作りすぎちゃった理論', '三菱商事托卵赤ポスダンクシュート理論', '種付け理論'],
-  ['ギュられる', 'ギュ鳴らし／ギュ後', '牛羅李真下', '牛年会／シン年会', 'シン平時', '対数理論', 'りなっくん理論'],
-  ['AI伝書鳩', 'ミートプロキシ', '承認エンターキーの楽園', '若年AI老害', 'チャッピー', 'トークン'],
-  ['ヌクモリン', 'ヌクモ倫理', '星律者', 'コスモオーダー', 'メタバース靖国神社', '自由意志大政奉還', '文化祭チケット', 'ウルトラデフレ／デジタル封建制', '脳汁至上主義／魂路振り分け'],
-  ['ストラテラ', '魂の沙汰', 'イソトレチノイン'],
-  ['オタクネット学級委員会', '露悪', '波動'],
-  ['予後／予前', 'セルフ男子校', '内申美人／内申醜女'],
-];
-
-// Build pair map from semantic clusters (connect adjacent items + hub item [0] in each cluster)
-function buildSemanticRelatedMap(validTitles) {
-  const map = new Map();
-  const addPair = (a, b) => {
-    if (a === b || !validTitles.has(a) || !validTitles.has(b)) return;
-    if (!map.has(a)) map.set(a, new Set());
-    if (!map.has(b)) map.set(b, new Set());
-    map.get(a).add(b);
-    map.get(b).add(a);
-  };
-
-  for (const cluster of SEMANTIC_CLUSTERS) {
-    const valid = cluster.filter((t) => validTitles.has(t));
-    if (valid.length < 2) continue;
-    const hub = valid[0];
-    for (let i = 1; i < valid.length; i++) {
-      addPair(hub, valid[i]);
-      if (i > 1 && i < 4) {
-        addPair(valid[i - 1], valid[i]);
-      }
-    }
-  }
-  return map;
-}
-
 // Generic words that shouldn't auto-link unless explicitly quoted or >=3 chars
 const AMBIGUOUS_SHORT_TERMS = new Set([
   '漫画',
@@ -546,19 +488,11 @@ async function main() {
     fs.mkdirSync(ENTRIES_DIR, { recursive: true });
   }
 
-  const validTitles = new Set(entries.map((e) => e.title));
-  const semanticRelatedMap = buildSemanticRelatedMap(validTitles);
-
   const today = '2026-12-30';
   for (const e of entries) {
     const linked = new Set();
     const defLinked = autoInsertWikilinks(e.definition, e.title, matchCandidates, linked);
     const expLinked = autoInsertWikilinks(e.explanation, e.title, matchCandidates, linked);
-
-    // Add curated semantic related links (excluding ones already linked inline, max 4)
-    const extraRelated = Array.from(semanticRelatedMap.get(e.title) || [])
-      .filter((t) => !linked.has(t))
-      .slice(0, 4);
 
     const mdLines = [
       '---',
@@ -566,9 +500,6 @@ async function main() {
       `reading: ${JSON.stringify(e.reading)}`,
       ...(e.aliases.length ? ['aliases:', ...e.aliases.map((a) => `  - ${JSON.stringify(a)}`)] : []),
       ...(e.tags.length ? ['tags:', ...e.tags.map((t) => `  - ${JSON.stringify(t)}`)] : []),
-      ...(extraRelated.length
-        ? ['related:', ...extraRelated.map((r) => `  - ${JSON.stringify(`[[${r}]]`)}`)]
-        : []),
       `updated_at: ${JSON.stringify(today)}`,
       '---',
       '',

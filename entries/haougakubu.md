@@ -3,8 +3,6 @@ title: "覇王学部"
 reading: "はおうがくぶ"
 tags:
   - "学歴・受験"
-related:
-  - "[[貫通]]"
 updated_at: "2026-12-30"
 ---
 

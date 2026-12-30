@@ -3,8 +3,6 @@ title: "ヌクモ倫理"
 reading: "ぬくもりんり"
 tags:
   - "AI・終末論"
-related:
-  - "[[星律者]]"
 updated_at: "2026-12-30"
 ---
 

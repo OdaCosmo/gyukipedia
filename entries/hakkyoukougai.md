@@ -3,8 +3,6 @@ title: "発狂郊外"
 reading: "はっきょうこうがい"
 tags:
   - "スラング・文化"
-related:
-  - "[[無キャ]]"
 updated_at: "2026-12-30"
 ---
 

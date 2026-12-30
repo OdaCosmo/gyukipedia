@@ -3,8 +3,6 @@ title: "ピエメーターホモバトル"
 reading: "ぴえめーたーほもばとる"
 tags:
   - "恋愛・人間関係"
-related:
-  - "[[TQ]]"
 updated_at: "2026-12-30"
 ---
 

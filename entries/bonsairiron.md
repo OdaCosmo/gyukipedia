@@ -3,8 +3,6 @@ title: "盆栽理論"
 reading: "ぼんさいりろん"
 tags:
   - "〇〇理論"
-related:
-  - "[[世界ランク理論]]"
 updated_at: "2026-12-30"
 ---
 

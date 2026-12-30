@@ -3,8 +3,6 @@ title: "シャオ"
 reading: "しゃお"
 tags:
   - "スラング・文化"
-related:
-  - "[[ピエロ]]"
 updated_at: "2026-12-30"
 ---
 

@@ -3,8 +3,6 @@ title: "シン平時"
 reading: "しんへいじ"
 tags:
   - "AI・終末論"
-related:
-  - "[[ギュられる]]"
 updated_at: "2026-12-30"
 ---
 

@@ -3,8 +3,6 @@ title: "鍼灸理論"
 reading: "しんきゅうりろん"
 tags:
   - "〇〇理論"
-related:
-  - "[[エッジ]]"
 updated_at: "2026-12-30"
 ---
 

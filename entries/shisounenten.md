@@ -3,8 +3,6 @@ title: "思想捻転"
 reading: "しそうねんてん"
 tags:
   - "スラング・文化"
-related:
-  - "[[ピエロ]]"
 updated_at: "2026-12-30"
 ---
 

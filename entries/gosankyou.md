@@ -3,8 +3,6 @@ title: "御三卿"
 reading: "ごさんきょう"
 tags:
   - "学歴・受験"
-related:
-  - "[[メイモン]]"
 updated_at: "2026-12-30"
 ---
 

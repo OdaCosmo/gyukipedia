@@ -3,9 +3,6 @@ title: "竹馬"
 reading: "たけうま"
 tags:
   - "恋愛・人間関係"
-related:
-  - "[[ピエメーター]]"
-  - "[[TQ]]"
 updated_at: "2026-12-30"
 ---
 

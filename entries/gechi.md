@@ -3,8 +3,6 @@ title: "ゲチ"
 reading: "げち"
 tags:
   - "スラング・文化"
-related:
-  - "[[どうなんだ]]"
 updated_at: "2026-12-30"
 ---
 

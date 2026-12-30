@@ -3,9 +3,6 @@ title: "acmenate"
 reading: "acmenate"
 tags:
   - "スラング・文化"
-related:
-  - "[[エッジ]]"
-  - "[[魂の格]]"
 updated_at: "2026-12-30"
 ---
 

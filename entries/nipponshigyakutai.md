@@ -3,8 +3,6 @@ title: "日本史虐待"
 reading: "にっぽんしぎゃくたい"
 tags:
   - "学歴・受験"
-related:
-  - "[[地頭限界]]"
 updated_at: "2026-12-30"
 ---
 

@@ -5,6 +5,8 @@ import {
   forceLink,
   forceManyBody,
   forceSimulation,
+  forceX,
+  forceY,
   type SimulationLinkDatum,
   type SimulationNodeDatum,
 } from 'd3-force';
@@ -403,7 +405,7 @@ export const GraphView: React.FC<GraphViewProps> = ({
     transformRef.current = {
       x: size.width / 2,
       y: size.height / 2,
-      k: mode === 'local' ? 1 : isLarge ? 0.56 : 0.95,
+      k: mode === 'local' ? 1 : isLarge ? 0.72 : 0.95,
     };
 
     simRef.current?.stop();
@@ -413,14 +415,16 @@ export const GraphView: React.FC<GraphViewProps> = ({
         'link',
         forceLink<SimNode, SimLink>(simLinks)
           .id((d) => d.id)
-          .distance((l) => (l.kind === 'tag' ? 130 : mode === 'local' ? 102 : isLarge ? 120 : 140))
-          .strength((l) => (l.kind === 'tag' ? 0.18 : isLarge ? 0.35 : 0.45))
+          .distance((l) => (l.kind === 'tag' ? 115 : mode === 'local' ? 102 : isLarge ? 85 : 130))
+          .strength((l) => (l.kind === 'tag' ? 0.2 : isLarge ? 0.45 : 0.45))
       )
-      .force('charge', forceManyBody().strength(mode === 'local' ? -300 : isLarge ? -360 : -460))
+      .force('charge', forceManyBody().strength(mode === 'local' ? -300 : isLarge ? -210 : -460))
       .force('center', forceCenter(0, 0))
+      .force('x', forceX(0).strength(mode === 'local' ? 0.04 : isLarge ? 0.08 : 0.04))
+      .force('y', forceY(0).strength(mode === 'local' ? 0.04 : isLarge ? 0.08 : 0.04))
       .force(
         'collide',
-        forceCollide<SimNode>().radius((d) => nodeRadius(d) + (isLarge ? 20 : 32))
+        forceCollide<SimNode>().radius((d) => nodeRadius(d) + (isLarge ? 14 : 30))
       )
       .alphaDecay(0.03)
       .on('tick', () => {

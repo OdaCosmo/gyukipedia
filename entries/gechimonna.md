@@ -3,8 +3,6 @@ title: "ゲチモンナ"
 reading: "げちもんな"
 tags:
   - "恋愛・人間関係"
-related:
-  - "[[キャワ]]"
 updated_at: "2026-12-30"
 ---
 

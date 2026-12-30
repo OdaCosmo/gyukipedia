@@ -3,8 +3,6 @@ title: "日金麻巣"
 reading: "にっきんます"
 tags:
   - "学歴・受験"
-related:
-  - "[[貫通]]"
 updated_at: "2026-12-30"
 ---
 

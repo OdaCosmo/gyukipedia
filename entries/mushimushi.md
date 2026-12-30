@@ -7,8 +7,6 @@ aliases:
 tags:
   - "学歴・受験"
   - "資格"
-related:
-  - "[[イクーイク]]"
 updated_at: "2026-12-30"
 ---
 

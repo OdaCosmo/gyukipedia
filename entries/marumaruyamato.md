@@ -3,8 +3,6 @@ title: "〇〇ヤマト"
 reading: "まるまるやまと"
 tags:
   - "スラング・文化"
-related:
-  - "[[和歌李真下]]"
 updated_at: "2026-12-30"
 ---
 

@@ -3,8 +3,6 @@ title: "トークン"
 reading: "とーくん"
 tags:
   - "AI・終末論"
-related:
-  - "[[AI伝書鳩]]"
 updated_at: "2026-12-30"
 ---
 

@@ -3,8 +3,6 @@ title: "ヴォル大"
 reading: "ゔぉるだい"
 tags:
   - "学歴・受験"
-related:
-  - "[[貫通]]"
 updated_at: "2026-12-30"
 ---
 

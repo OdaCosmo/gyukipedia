@@ -5,8 +5,6 @@ aliases:
   - "コスモリン"
 tags:
   - "AI・終末論"
-related:
-  - "[[ヌクモ倫理]]"
 updated_at: "2026-12-30"
 ---
 
