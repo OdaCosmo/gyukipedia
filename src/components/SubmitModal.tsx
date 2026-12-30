@@ -11,7 +11,7 @@ interface SubmitModalProps {
   initialEntry?: DictionaryEntry | null;
   initialTitle?: string;
   onClose: () => void;
-  onSaved: (newIndex: GyukipediaIndex, savedSlug: string, fileName: string) => void;
+  onSaved: (newIndex: GyukipediaIndex | null, savedSlug: string, info: string) => void;
 }
 
 const DEFAULT_TAG_SUGGESTIONS = [
@@ -284,7 +284,27 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
         contributors,
       };
 
-      const res = await fetch('/api/entries', {
+      const apiUrl =
+        (import.meta.env.VITE_SUBMIT_API_URL as string | undefined)?.trim() ||
+        (import.meta.env.DEV ? '/api/entries' : '');
+
+      if (!apiUrl) {
+        const ghTitle = encodeURIComponent(
+          isEdit ? `編集提案: ${title.trim()}` : `新語追加: ${title.trim()}`
+        );
+        const ghBody = encodeURIComponent(
+          `以下の内容で Gyukipedia への追加・更新を提案します。\n\n\`\`\`markdown\n${markdownPreview}\n\`\`\``
+        );
+        window.open(
+          `https://github.com/OdaCosmo/gyukipedia/issues/new?title=${ghTitle}&body=${ghBody}`,
+          '_blank',
+          'noopener,noreferrer'
+        );
+        onClose();
+        return;
+      }
+
+      const res = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -295,7 +315,11 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
         throw new Error(data.error || '保存に失敗しました。');
       }
 
-      onSaved(data.index, data.slug, data.fileName);
+      if (data.mode === 'github-pr') {
+        onSaved(null, data.slug, data.prUrl || `PR #${data.prNumber}`);
+      } else {
+        onSaved(data.index, data.slug, data.fileName);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '送信に失敗しました。');
     } finally {

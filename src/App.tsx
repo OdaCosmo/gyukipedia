@@ -500,11 +500,15 @@ export const App: React.FC = () => {
           initialEntry={editingEntry}
           initialTitle={prefillTitle}
           onClose={() => setModalOpen(false)}
-          onSaved={(newIndex, savedSlug, fileName) => {
-            setData(newIndex);
+          onSaved={(newIndex, savedSlug, info) => {
             setModalOpen(false);
-            selectTerm(savedSlug);
-            showToastMessage(`保存完了: ${fileName} を更新し、グラフを再構築しました！`);
+            if (newIndex) {
+              setData(newIndex);
+              selectTerm(savedSlug);
+              showToastMessage(`保存完了: ${info} を更新し、グラフを再構築しました！`);
+            } else {
+              showToastMessage(`提案を受け付けました！（${info}）承認後に自動反映されます`);
+            }
           }}
         />
       )}

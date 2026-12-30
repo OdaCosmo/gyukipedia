@@ -1,6 +1,7 @@
 node_modules/
 dist/
 public/data/index.json
+*.tsbuildinfo
 .DS_Store
 *.log
 .env
