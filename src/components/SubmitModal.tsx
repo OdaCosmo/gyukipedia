@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Eye, GitPullRequest, Link2, Plus, Sparkles, Wand2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Eye, Plus, Wand2, X } from 'lucide-react';
 import type { DictionaryEntry, GyukipediaIndex, SubmitEntryPayload } from '../types';
 import { detectUnlinkedMentions } from '../utils/markdown';
+import { toHiragana } from '../utils/romaji';
 import { getTagStyle } from '../utils/tags';
 
 interface SubmitModalProps {
@@ -26,17 +27,22 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
   const isEdit = Boolean(initialEntry);
 
   const [title, setTitle] = useState(initialEntry?.title || initialTitle);
-  const [reading, setReading] = useState(initialEntry?.reading || '');
+  const [definition, setDefinition] = useState(initialEntry?.definition || '');
+  const [explanation, setExplanation] = useState(initialEntry?.explanation || '');
+  const [reading, setReading] = useState(
+    initialEntry && initialEntry.reading !== toHiragana(initialEntry.title)
+      ? initialEntry.reading
+      : ''
+  );
   const [aliasesText, setAliasesText] = useState((initialEntry?.aliases || []).join(', '));
   const [tags, setTags] = useState<string[]>(initialEntry?.tags || []);
   const [customTag, setCustomTag] = useState('');
   const [related, setRelated] = useState<string[]>(initialEntry?.explicitRelated || []);
   const [relatedQuery, setRelatedQuery] = useState('');
   const [contributor, setContributor] = useState('');
-  const [body, setBody] = useState(
-    initialEntry?.body ||
-      `## 定義\nここに「${initialTitle || '単語'}」の意味・ニュアンスを記入してください。\n\n## 用例\n> 「」`
-  );
+
+  // Keep optional fields collapsed on new entry to minimize cognitive load
+  const [showOptional, setShowOptional] = useState(isEdit);
   const [showPreview, setShowPreview] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,10 +66,31 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
       .slice(0, 6);
   }, [existingEntries, relatedQuery, related, title]);
 
-  const unlinkedMentions = useMemo(
-    () => detectUnlinkedMentions(body, existingEntries, title),
-    [body, existingEntries, title]
+  const unlinkedInDefinition = useMemo(
+    () => detectUnlinkedMentions(definition, existingEntries, title),
+    [definition, existingEntries, title]
   );
+
+  const unlinkedInExplanation = useMemo(
+    () => detectUnlinkedMentions(explanation, existingEntries, title),
+    [explanation, existingEntries, title]
+  );
+
+  const autoReadingPreview = useMemo(() => {
+    const t = title.trim();
+    return t ? toHiragana(t) : '';
+  }, [title]);
+
+  const filledOptionalCount = useMemo(() => {
+    let n = 0;
+    if (explanation.trim()) n++;
+    if (reading.trim()) n++;
+    if (tags.length > 0) n++;
+    if (related.length > 0) n++;
+    if (aliasesText.trim()) n++;
+    if (contributor.trim()) n++;
+    return n;
+  }, [explanation, reading, tags, related, aliasesText, contributor]);
 
   const toggleTag = (tag: string) => {
     setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
@@ -87,67 +114,78 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
     setRelated((prev) => prev.filter((r) => r !== termTitle));
   };
 
-  const insertWikilink = (termTitle: string) => {
-    setBody((prev) => `${prev}${prev.endsWith(' ') || prev.endsWith('\n') ? '' : ' '}[[${termTitle}]]`);
-  };
-
-  const autoLinkMention = (termTitle: string) => {
-    // Replace first plain occurrence not already wrapped in [[...]]
+  const autoLinkInText = (
+    setter: React.Dispatch<React.SetStateAction<string>>,
+    termTitle: string
+  ) => {
     const escaped = termTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(`(?<!\\[\\[)${escaped}(?!\\]\\])`);
-    setBody((prev) => prev.replace(re, `[[${termTitle}]]`));
+    setter((prev) => prev.replace(re, `[[${termTitle}]]`));
   };
 
   const markdownPreview = useMemo(() => {
+    const cleanTitle = title.trim() || '(未入力)';
+    const finalReading = reading.trim() || toHiragana(cleanTitle);
     const aliases = aliasesText
       .split(/[,、]/)
       .map((s) => s.trim())
       .filter(Boolean);
+    const contribList = Array.from(
+      new Set([...(initialEntry?.contributors || []), ...(contributor.trim() ? [contributor.trim()] : [])])
+    );
+
     const lines = [
       '---',
-      `title: ${JSON.stringify(title.trim() || '(未入力)')}`,
-      ...(reading.trim() ? [`reading: ${JSON.stringify(reading.trim())}`] : []),
+      `title: ${JSON.stringify(cleanTitle)}`,
+      `reading: ${JSON.stringify(finalReading)}`,
       ...(aliases.length ? ['aliases:', ...aliases.map((a) => `  - ${JSON.stringify(a)}`)] : []),
-      'tags:',
-      ...(tags.length ? tags : ['未分類']).map((t) => `  - ${JSON.stringify(t)}`),
+      ...(tags.length ? ['tags:', ...tags.map((t) => `  - ${JSON.stringify(t)}`)] : []),
       ...(related.length ? ['related:', ...related.map((r) => `  - ${JSON.stringify(`[[${r}]]`)}`)] : []),
-      'contributors:',
-      `  - ${JSON.stringify(contributor.trim() || '匿名')}`,
+      ...(contribList.length
+        ? ['contributors:', ...contribList.map((c) => `  - ${JSON.stringify(c)}`)]
+        : []),
       `updated_at: ${JSON.stringify(new Date().toISOString().slice(0, 10))}`,
       '---',
       '',
-      body.trim(),
+      '## 定義',
+      definition.trim(),
+      ...(explanation.trim()
+        ? ['', ...(explanation.trim().startsWith('## ') ? [] : ['## 解説']), explanation.trim()]
+        : []),
     ];
     return lines.join('\n');
-  }, [title, reading, aliasesText, tags, related, contributor, body]);
+  }, [title, reading, aliasesText, tags, related, contributor, definition, explanation, initialEntry]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!title.trim() || !body.trim()) {
-      setError('単語名と解説本文は必須です。');
+    if (!title.trim() || !definition.trim()) {
+      setError('単語名と定義は必須です。');
       return;
     }
 
     setSubmitting(true);
     try {
+      const contributors = Array.from(
+        new Set([
+          ...(initialEntry?.contributors || []),
+          ...(contributor.trim() ? [contributor.trim()] : []),
+        ])
+      );
+
       const payload: SubmitEntryPayload = {
         slug: initialEntry?.slug,
         title: title.trim(),
+        definition: definition.trim(),
+        explanation: explanation.trim(),
         reading: reading.trim(),
         aliases: aliasesText
           .split(/[,、]/)
           .map((s) => s.trim())
           .filter(Boolean),
-        tags: tags.length > 0 ? tags : ['未分類'],
+        tags,
         related,
-        contributors: Array.from(
-          new Set([
-            ...(initialEntry?.contributors || []),
-            contributor.trim() || '匿名',
-          ])
-        ),
-        body: body.trim(),
+        contributors,
       };
 
       const res = await fetch('/api/entries', {
@@ -171,15 +209,12 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-dialog compact" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h2>
-              <GitPullRequest size={18} />
-              {isEdit ? `「${initialEntry?.title}」を編集提案` : '新語を Gyukipedia に追加'}
-            </h2>
+            <h2>{isEdit ? `「${initialEntry?.title}」を編集` : '新語を追加'}</h2>
             <p className="modal-sub">
-              Git / GitHub アカウント不要。送信すると裏側で Markdown が生成され Graph View に即反映されます（本番時は自動で GitHub PR 化）。
+              <strong>単語名</strong>と<strong>定義</strong>だけで追加できます（その他はすべて空欄OK）
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="閉じる">
@@ -187,224 +222,282 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="modal-form">
-          <div className="form-grid-2">
-            <label className="field">
-              <span>単語名 *</span>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="例: 東大実戦模試"
-                required
-              />
-            </label>
-            <label className="field">
-              <span>読みがな（A–Z 並び替え用）</span>
-              <input
-                type="text"
-                value={reading}
-                onChange={(e) => setReading(e.target.value)}
-                placeholder="例: とうだいじっせんもし"
-              />
-            </label>
-          </div>
-
-          <div className="form-grid-2">
-            <label className="field">
-              <span>別名・略称（カンマ区切り）</span>
-              <input
-                type="text"
-                value={aliasesText}
-                onChange={(e) => setAliasesText(e.target.value)}
-                placeholder="例: 実戦, 駿台実戦"
-              />
-            </label>
-            <label className="field">
-              <span>投稿者名（任意・空欄で匿名）</span>
-              <input
-                type="text"
-                value={contributor}
-                onChange={(e) => setContributor(e.target.value)}
-                placeholder="例: 匿名クラウン"
-              />
-            </label>
-          </div>
-
-          {/* Tags */}
-          <div className="field">
-            <span>ジャンルタグ（複数選択OK）</span>
-            <div className="chip-selector">
-              {allTagOptions.map((t) => {
-                const active = tags.includes(t);
-                const st = getTagStyle(t);
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    className={`tag-pill selectable ${active ? 'active' : ''}`}
-                    style={
-                      active
-                        ? { background: st.bg, borderColor: st.dot, color: st.text }
-                        : undefined
-                    }
-                    onClick={() => toggleTag(t)}
-                  >
-                    {active && <Check size={11} />}
-                    {t}
-                  </button>
-                );
-              })}
-              <div className="inline-add">
-                <input
-                  type="text"
-                  value={customTag}
-                  onChange={(e) => setCustomTag(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      addCustomTag();
-                    }
-                  }}
-                  placeholder="+ 新規タグ"
-                />
-                <button type="button" className="btn small ghost" onClick={addCustomTag}>
-                  追加
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Related Terms Picker */}
-          <div className="field">
-            <span>
-              <Link2 size={13} /> 関連語リンク（Graph View で線で繋がります・未登録語も追加OK）
+        <form onSubmit={handleSubmit} className="modal-form single-col">
+          {/* Required Field 1: Term Title */}
+          <label className="field field-required">
+            <span className="field-label-row">
+              <span>単語名</span>
+              <span className="required-badge">必須</span>
             </span>
-            {related.length > 0 && (
-              <div className="selected-related">
-                {related.map((r) => (
-                  <span key={r} className="related-chip">
-                    [[{r}]]
-                    <button type="button" onClick={() => removeRelated(r)} aria-label="削除">
-                      <X size={11} />
-                    </button>
-                  </span>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="例: 東大実戦模試"
+              required
+              autoFocus={!initialTitle}
+            />
+          </label>
+
+          {/* Required Field 2: Definition */}
+          <div className="field field-required">
+            <label className="field-label-row" htmlFor="gyuki-definition">
+              <span>定義</span>
+              <span className="required-badge">必須</span>
+            </label>
+            <textarea
+              id="gyuki-definition"
+              rows={3}
+              value={definition}
+              onChange={(e) => setDefinition(e.target.value)}
+              placeholder="この単語の意味を一言〜数行で入力"
+              required
+              autoFocus={Boolean(initialTitle)}
+            />
+            {unlinkedInDefinition.length > 0 && (
+              <div className="autolink-banner">
+                <Wand2 size={12} />
+                <span>既存語をリンク化:</span>
+                {unlinkedInDefinition.map((m) => (
+                  <button
+                    key={m.slug}
+                    type="button"
+                    className="suggest-pill accent"
+                    onClick={() => autoLinkInText(setDefinition, m.title)}
+                  >
+                    [[{m.title}]]
+                  </button>
                 ))}
               </div>
             )}
-            <div className="related-picker">
-              <input
-                type="text"
-                value={relatedQuery}
-                onChange={(e) => setRelatedQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && relatedQuery.trim()) {
-                    e.preventDefault();
-                    addRelated(relatedQuery);
-                  }
-                }}
-                placeholder="関連する単語を検索してクリック（未登録語はそのまま Enter で赤リンク予約）"
-              />
-              <div className="suggestion-row">
-                {relatedSuggestions.map((e) => (
-                  <button
-                    key={e.slug}
-                    type="button"
-                    className="suggest-pill"
-                    onClick={() => addRelated(e.title)}
-                  >
-                    <Plus size={11} /> {e.title}
-                  </button>
-                ))}
-                {relatedQuery.trim() &&
-                  !existingEntries.some(
-                    (e) => e.title.toLowerCase() === relatedQuery.trim().toLowerCase()
-                  ) && (
-                    <button
-                      type="button"
-                      className="suggest-pill ghost"
-                      onClick={() => addRelated(relatedQuery.trim())}
-                    >
-                      <Plus size={11} /> 未登録語「{relatedQuery.trim()}」を赤リンクで追加
-                    </button>
-                  )}
-              </div>
-            </div>
           </div>
 
-          {/* Body Editor + Unlinked Mention Detector */}
-          <div className="field">
-            <div className="field-head-row">
-              <span>解説本文 *（単語を [[単語名]] で囲むと本文中リンクになります）</span>
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => setShowPreview((v) => !v)}
-              >
-                <Eye size={13} /> {showPreview ? '編集に戻る' : '生成Markdownを確認'}
-              </button>
-            </div>
+          {/* Optional Fields Accordion */}
+          <div className="optional-block">
+            <button
+              type="button"
+              className="optional-toggle"
+              onClick={() => setShowOptional((v) => !v)}
+              aria-expanded={showOptional}
+            >
+              <span className="optional-toggle-left">
+                {showOptional ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                <span>任意項目を入力する</span>
+                {filledOptionalCount > 0 && (
+                  <span className="optional-count">{filledOptionalCount}件入力済み</span>
+                )}
+              </span>
+              <span className="optional-hint">解説・タグ・リンク・読みなど</span>
+            </button>
 
-            {showPreview ? (
-              <pre className="raw-code preview-box">{markdownPreview}</pre>
-            ) : (
-              <>
-                <textarea
-                  rows={7}
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  required
-                />
-                {/* Quick insert bar */}
-                {unlinkedMentions.length > 0 && (
-                  <div className="autolink-banner">
-                    <Wand2 size={13} />
-                    <span>本文中の既存単語をワンクリックでリンク化:</span>
-                    {unlinkedMentions.map((m) => (
-                      <button
-                        key={m.slug}
-                        type="button"
-                        className="suggest-pill accent"
-                        onClick={() => autoLinkMention(m.title)}
-                      >
-                        [[{m.title}]] にする
+            {showOptional && (
+              <div className="optional-fields">
+                {/* Optional: Explanation */}
+                <div className="field field-optional">
+                  <label className="field-label-row" htmlFor="gyuki-explanation">
+                    <span>解説</span>
+                    <span className="optional-badge">任意</span>
+                  </label>
+                  <textarea
+                    id="gyuki-explanation"
+                    rows={4}
+                    value={explanation}
+                    onChange={(e) => setExplanation(e.target.value)}
+                    placeholder="背景・用例・補足など（空欄のままでもOK）"
+                  />
+                  {unlinkedInExplanation.length > 0 && (
+                    <div className="autolink-banner">
+                      <Wand2 size={12} />
+                      <span>既存語をリンク化:</span>
+                      {unlinkedInExplanation.map((m) => (
+                        <button
+                          key={m.slug}
+                          type="button"
+                          className="suggest-pill accent"
+                          onClick={() => autoLinkInText(setExplanation, m.title)}
+                        >
+                          [[{m.title}]]
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional: Reading */}
+                <label className="field field-optional">
+                  <span className="field-label-row">
+                    <span>読み仮名</span>
+                    <span className="optional-badge">任意・未入力で自動補完</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={reading}
+                    onChange={(e) => setReading(e.target.value)}
+                    placeholder={
+                      autoReadingPreview
+                        ? `未入力なら「${autoReadingPreview}」を自動補完`
+                        : '例: とうだいじっせんもし'
+                    }
+                  />
+                </label>
+
+                {/* Optional: Tags */}
+                <div className="field field-optional">
+                  <span className="field-label-row">
+                    <span>タグ</span>
+                    <span className="optional-badge">任意</span>
+                  </span>
+                  <div className="chip-selector">
+                    {allTagOptions.map((t) => {
+                      const active = tags.includes(t);
+                      const st = getTagStyle(t);
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          className={`tag-pill selectable ${active ? 'active' : ''}`}
+                          style={
+                            active
+                              ? { background: st.bg, borderColor: st.dot, color: st.text }
+                              : undefined
+                          }
+                          onClick={() => toggleTag(t)}
+                        >
+                          {active && <Check size={11} />}
+                          {t}
+                        </button>
+                      );
+                    })}
+                    <div className="inline-add">
+                      <input
+                        type="text"
+                        value={customTag}
+                        onChange={(e) => setCustomTag(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addCustomTag();
+                          }
+                        }}
+                        placeholder="+ 新規タグ"
+                      />
+                      <button type="button" className="btn small ghost" onClick={addCustomTag}>
+                        追加
                       </button>
-                    ))}
+                    </div>
                   </div>
-                )}
-                {related.length > 0 && (
-                  <div className="quick-insert-row">
-                    <span>関連語を本文に挿入:</span>
-                    {related.map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        className="suggest-pill"
-                        onClick={() => insertWikilink(r)}
-                      >
-                        + [[{r}]]
-                      </button>
-                    ))}
+                </div>
+
+                {/* Optional: Related Links */}
+                <div className="field field-optional">
+                  <span className="field-label-row">
+                    <span>関連語リンク</span>
+                    <span className="optional-badge">任意</span>
+                  </span>
+                  {related.length > 0 && (
+                    <div className="selected-related">
+                      {related.map((r) => (
+                        <span key={r} className="related-chip">
+                          [[{r}]]
+                          <button type="button" onClick={() => removeRelated(r)} aria-label="削除">
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="related-picker">
+                    <input
+                      type="text"
+                      value={relatedQuery}
+                      onChange={(e) => setRelatedQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && relatedQuery.trim()) {
+                          e.preventDefault();
+                          addRelated(relatedQuery);
+                        }
+                      }}
+                      placeholder="単語を検索して追加（未登録語も Enter で追加可）"
+                    />
+                    <div className="suggestion-row">
+                      {relatedSuggestions.map((e) => (
+                        <button
+                          key={e.slug}
+                          type="button"
+                          className="suggest-pill"
+                          onClick={() => addRelated(e.title)}
+                        >
+                          <Plus size={11} /> {e.title}
+                        </button>
+                      ))}
+                      {relatedQuery.trim() &&
+                        !existingEntries.some(
+                          (e) => e.title.toLowerCase() === relatedQuery.trim().toLowerCase()
+                        ) && (
+                          <button
+                            type="button"
+                            className="suggest-pill ghost"
+                            onClick={() => addRelated(relatedQuery.trim())}
+                          >
+                            <Plus size={11} /> 未登録「{relatedQuery.trim()}」を追加
+                          </button>
+                        )}
+                    </div>
                   </div>
-                )}
-              </>
+                </div>
+
+                {/* Optional: Aliases */}
+                <label className="field field-optional">
+                  <span className="field-label-row">
+                    <span>別名・略称</span>
+                    <span className="optional-badge">任意</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={aliasesText}
+                    onChange={(e) => setAliasesText(e.target.value)}
+                    placeholder="カンマ区切り（例: 実戦, 駿台実戦）"
+                  />
+                </label>
+
+                {/* Optional: Contributor */}
+                <label className="field field-optional">
+                  <span className="field-label-row">
+                    <span>投稿者名</span>
+                    <span className="optional-badge">任意</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={contributor}
+                    onChange={(e) => setContributor(e.target.value)}
+                    placeholder="空欄のままでもOK"
+                  />
+                </label>
+
+                {/* Markdown Preview Toggle */}
+                <div>
+                  <button
+                    type="button"
+                    className="text-link tiny"
+                    onClick={() => setShowPreview((v) => !v)}
+                  >
+                    <Eye size={12} /> {showPreview ? '生成Markdownを隠す' : '生成されるMarkdownを確認'}
+                  </button>
+                  {showPreview && <pre className="raw-code preview-box">{markdownPreview}</pre>}
+                </div>
+              </div>
             )}
           </div>
 
           {error && <div className="error-box">{error}</div>}
 
-          <div className="modal-footer">
-            <span className="footer-note">
-              <Sparkles size={13} /> MVPローカルモード: <code>entries/*.md</code> に直接保存して即反映
-            </span>
-            <div className="modal-footer-btns">
-              <button type="button" className="btn ghost" onClick={onClose}>
-                キャンセル
-              </button>
-              <button type="submit" className="btn primary" disabled={submitting}>
-                {submitting ? '保存中...' : isEdit ? '変更を保存して反映' : '新語を追加して反映'}
-              </button>
-            </div>
+          <div className="modal-footer compact">
+            <button type="button" className="btn ghost" onClick={onClose}>
+              キャンセル
+            </button>
+            <button type="submit" className="btn primary" disabled={submitting}>
+              {submitting ? '保存中...' : isEdit ? '変更を保存' : '単語を追加'}
+            </button>
           </div>
         </form>
       </div>

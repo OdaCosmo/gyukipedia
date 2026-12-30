@@ -1174,6 +1174,10 @@ select {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
 }
 
+.modal-dialog.compact {
+  max-width: 500px;
+}
+
 .modal-header {
   display: flex;
   align-items: flex-start;
@@ -1193,45 +1197,139 @@ select {
 
 .modal-sub {
   margin: 5px 0 0;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
 }
 
+.modal-sub strong {
+  color: #ffffff;
+}
+
 .modal-form {
-  padding: 16px 20px 20px;
+  padding: 18px 20px 20px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
-.form-grid-2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+.modal-form.single-col {
+  gap: 15px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
-.field-head-row {
+.field-label-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.field-required .field-label-row > span:first-child {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.field-required input,
+.field-required textarea {
+  border-color: var(--border-strong);
+  background: #0a0c12;
+}
+
+.required-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--accent-bg);
+  color: #ddd6fe;
+  border: 1px solid rgba(167, 139, 250, 0.5);
+}
+
+.field-optional .field-label-row > span:first-child {
+  color: var(--text-dim);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.optional-badge {
+  font-size: 10.5px;
+  color: #52607a;
+}
+
+.optional-block {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(10, 12, 18, 0.45);
+  overflow: hidden;
+}
+
+.optional-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 13px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.optional-toggle:hover {
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+}
+
+.optional-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.optional-count {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.optional-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.optional-fields {
+  padding: 12px 13px 15px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .field input,
 .field textarea {
+  width: 100%;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 9px 11px;
-  font-size: 13.5px;
+  padding: 10px 12px;
+  font-size: 14px;
   color: var(--text);
   outline: none;
 }
@@ -1244,6 +1342,11 @@ select {
 .field textarea {
   resize: vertical;
   line-height: 1.65;
+}
+
+.modal-footer.compact {
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .chip-selector {

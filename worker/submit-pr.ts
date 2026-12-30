@@ -15,13 +15,18 @@ export interface Env {
 
 interface SubmissionBody {
   title: string;
+  definition: string;
+  explanation?: string;
   reading?: string;
   aliases?: string[];
   tags?: string[];
   related?: string[];
   contributors?: string[];
-  body: string;
   turnstileToken?: string;
+}
+
+function toHiragana(str: string): string {
+  return str.replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
 }
 
 export default {
@@ -40,14 +45,17 @@ export default {
     }
 
     const payload = (await request.json()) as SubmissionBody;
-    if (!payload.title?.trim() || !payload.body?.trim()) {
+    const title = payload.title?.trim() || '';
+    const definition = payload.definition?.trim() || '';
+    const explanation = payload.explanation?.trim() || '';
+
+    if (!title || !definition) {
       return Response.json(
-        { error: '単語名と解説本文は必須です。' },
+        { error: '単語名と定義は必須です。' },
         { status: 400, headers: corsHeaders }
       );
     }
 
-    // 1. Optional Turnstile bot check
     if (env.TURNSTILE_SECRET && payload.turnstileToken) {
       const verify = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
         method: 'POST',
@@ -63,14 +71,12 @@ export default {
       }
     }
 
-    // 2. Create branch -> commit entries/<slug>.md -> open PR via GitHub REST API
-    // (All API calls run under OdaCosmo's GitHub App / Bot token, never a personal account.)
-    const slug = payload.title
-      .trim()
-      .toLowerCase()
-      .replace(/[\s/\\:?#[\]@!$&'()*+,;=]+/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '') || `term-${Date.now()}`;
+    const slug =
+      title
+        .toLowerCase()
+        .replace(/[\s/\\:?#[\]@!$&'()*+,;=]+/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '') || `term-${Date.now()}`;
 
     const ghHeaders = {
       Authorization: `Bearer ${env.GITHUB_TOKEN}`,
@@ -80,7 +86,6 @@ export default {
     };
     const apiBase = `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}`;
 
-    // Get main branch SHA
     const refRes = await fetch(`${apiBase}/git/ref/heads/main`, { headers: ghHeaders });
     if (!refRes.ok) {
       return Response.json({ error: 'Failed to read main branch' }, { status: 502, headers: corsHeaders });
@@ -88,7 +93,6 @@ export default {
     const refJson = (await refRes.json()) as { object: { sha: string } };
     const branchName = `entry/${slug}-${Date.now().toString(36)}`;
 
-    // Create branch
     await fetch(`${apiBase}/git/refs`, {
       method: 'POST',
       headers: ghHeaders,
@@ -96,48 +100,51 @@ export default {
     });
 
     const today = new Date().toISOString().slice(0, 10);
+    const reading = payload.reading?.trim() || toHiragana(title);
+    const aliases = (payload.aliases || []).map((s) => s.trim()).filter(Boolean);
+    const tags = (payload.tags || []).map((s) => s.trim()).filter(Boolean);
+    const related = (payload.related || []).map((s) => s.trim()).filter(Boolean);
+    const contributors = (payload.contributors || []).map((s) => s.trim()).filter(Boolean);
+
     const mdLines = [
       '---',
-      `title: ${JSON.stringify(payload.title.trim())}`,
-      ...(payload.reading?.trim() ? [`reading: ${JSON.stringify(payload.reading.trim())}`] : []),
-      'tags:',
-      ...(payload.tags?.length ? payload.tags : ['未分類']).map((t) => `  - ${JSON.stringify(t)}`),
-      ...(payload.related?.length
-        ? ['related:', ...payload.related.map((r) => `  - ${JSON.stringify(`[[${r}]]`)}`)]
+      `title: ${JSON.stringify(title)}`,
+      `reading: ${JSON.stringify(reading)}`,
+      ...(aliases.length ? ['aliases:', ...aliases.map((a) => `  - ${JSON.stringify(a)}`)] : []),
+      ...(tags.length ? ['tags:', ...tags.map((t) => `  - ${JSON.stringify(t)}`)] : []),
+      ...(related.length ? ['related:', ...related.map((r) => `  - ${JSON.stringify(`[[${r}]]`)}`)] : []),
+      ...(contributors.length
+        ? ['contributors:', ...contributors.map((c) => `  - ${JSON.stringify(c)}`)]
         : []),
-      'contributors:',
-      ...(payload.contributors?.length ? payload.contributors : ['匿名']).map(
-        (c) => `  - ${JSON.stringify(c)}`
-      ),
       `updated_at: ${JSON.stringify(today)}`,
       '---',
       '',
-      payload.body.trim(),
+      '## 定義',
+      definition,
+      ...(explanation ? ['', ...(explanation.startsWith('## ') ? [] : ['## 解説']), explanation] : []),
       '',
     ].join('\n');
 
     const contentBase64 = btoa(unescape(encodeURIComponent(mdLines)));
 
-    // Put file on new branch
     await fetch(`${apiBase}/contents/entries/${encodeURIComponent(slug)}.md`, {
       method: 'PUT',
       headers: ghHeaders,
       body: JSON.stringify({
-        message: `entry: add ${payload.title.trim()}`,
+        message: `entry: add ${title}`,
         content: contentBase64,
         branch: branchName,
       }),
     });
 
-    // Open Pull Request
     const prRes = await fetch(`${apiBase}/pulls`, {
       method: 'POST',
       headers: ghHeaders,
       body: JSON.stringify({
-        title: `新語提案: ${payload.title.trim()}`,
+        title: `新語提案: ${title}`,
         head: branchName,
         base: 'main',
-        body: `Gyukipedia フォームからの投稿\n- 単語: ${payload.title.trim()}\n- タグ: ${(payload.tags || []).join(', ')}\n- 投稿者: ${(payload.contributors || ['匿名']).join(', ')}`,
+        body: `Gyukipedia フォームからの投稿\n- 単語: ${title}\n${tags.length ? `- タグ: ${tags.join(', ')}\n` : ''}${contributors.length ? `- 投稿者: ${contributors.join(', ')}\n` : ''}`,
       }),
     });
 

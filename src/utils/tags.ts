@@ -51,7 +51,15 @@ const FALLBACK_PALETTE = [
   { dot: '#facc15', bg: 'rgba(250, 204, 21, 0.14)', border: 'rgba(250, 204, 21, 0.4)', text: '#fde047' },
 ];
 
+const NEUTRAL_TAG = {
+  dot: '#94a3b8',
+  bg: 'rgba(148, 163, 184, 0.12)',
+  border: 'rgba(148, 163, 184, 0.35)',
+  text: '#cbd5e1',
+};
+
 export function getTagStyle(tag: string) {
+  if (!tag) return NEUTRAL_TAG;
   if (PRESET_TAG_COLORS[tag]) return PRESET_TAG_COLORS[tag];
   let hash = 0;
   for (let i = 0; i < tag.length; i++) {

@@ -20,6 +20,8 @@ export interface DictionaryEntry {
   degree: number;
   contributors: string[];
   updatedAt: string;
+  definition: string;
+  explanation: string;
   summary: string;
   body: string;
   rawMarkdown: string;
@@ -66,10 +68,11 @@ export interface GyukipediaIndex {
 export interface SubmitEntryPayload {
   slug?: string;
   title: string;
+  definition: string;
+  explanation: string;
   reading: string;
   aliases: string[];
   tags: string[];
   related: string[];
   contributors: string[];
-  body: string;
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { ENTRIES_DIR, slugify, writeIndexFile } from './scripts/build-index.mjs';
+import { autoFillReading, ENTRIES_DIR, slugify, writeIndexFile } from './scripts/build-index.mjs';
 
 function escapeYaml(str: string): string {
   return JSON.stringify(str);
@@ -10,30 +10,37 @@ function escapeYaml(str: string): string {
 
 function buildEntryMarkdown(payload: {
   title: string;
+  definition: string;
+  explanation?: string;
   reading?: string;
   aliases?: string[];
   tags?: string[];
   related?: string[];
   contributors?: string[];
-  body: string;
 }): string {
   const today = new Date().toISOString().slice(0, 10);
-  const lines: string[] = ['---'];
-  lines.push(`title: ${escapeYaml(payload.title.trim())}`);
-  if (payload.reading?.trim()) {
-    lines.push(`reading: ${escapeYaml(payload.reading.trim())}`);
-  }
+  const title = payload.title.trim();
+  const reading = autoFillReading(title, payload.reading);
   const aliases = (payload.aliases || []).map((s) => s.trim()).filter(Boolean);
+  const tags = (payload.tags || []).map((s) => s.trim()).filter(Boolean);
+  const related = (payload.related || []).map((s) => s.trim()).filter(Boolean);
+  const contributors = (payload.contributors || []).map((s) => s.trim()).filter(Boolean);
+  const definition = payload.definition.trim();
+  const explanation = (payload.explanation || '').trim();
+
+  const lines: string[] = ['---'];
+  lines.push(`title: ${escapeYaml(title)}`);
+  if (reading) {
+    lines.push(`reading: ${escapeYaml(reading)}`);
+  }
   if (aliases.length > 0) {
     lines.push('aliases:');
     for (const a of aliases) lines.push(`  - ${escapeYaml(a)}`);
   }
-  const tags = (payload.tags || []).map((s) => s.trim()).filter(Boolean);
-  lines.push('tags:');
-  for (const t of tags.length > 0 ? tags : ['未分類']) {
-    lines.push(`  - ${escapeYaml(t)}`);
+  if (tags.length > 0) {
+    lines.push('tags:');
+    for (const t of tags) lines.push(`  - ${escapeYaml(t)}`);
   }
-  const related = (payload.related || []).map((s) => s.trim()).filter(Boolean);
   if (related.length > 0) {
     lines.push('related:');
     for (const r of related) {
@@ -41,15 +48,22 @@ function buildEntryMarkdown(payload: {
       lines.push(`  - ${escapeYaml(normalized)}`);
     }
   }
-  const contributors = (payload.contributors || []).map((s) => s.trim()).filter(Boolean);
-  lines.push('contributors:');
-  for (const c of contributors.length > 0 ? contributors : ['匿名']) {
-    lines.push(`  - ${escapeYaml(c)}`);
+  if (contributors.length > 0) {
+    lines.push('contributors:');
+    for (const c of contributors) lines.push(`  - ${escapeYaml(c)}`);
   }
   lines.push(`updated_at: ${escapeYaml(today)}`);
   lines.push('---');
   lines.push('');
-  lines.push(payload.body.trim());
+  lines.push('## 定義');
+  lines.push(definition);
+  if (explanation) {
+    lines.push('');
+    if (!explanation.startsWith('## ')) {
+      lines.push('## 解説');
+    }
+    lines.push(explanation);
+  }
   lines.push('');
   return lines.join('\n');
 }
@@ -72,11 +86,11 @@ function gyukipediaLocalApiPlugin(): Plugin {
           const payload = JSON.parse(bodyText);
 
           const title = String(payload.title || '').trim();
-          const body = String(payload.body || '').trim();
-          if (!title || !body) {
+          const definition = String(payload.definition || '').trim();
+          if (!title || !definition) {
             res.statusCode = 400;
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(JSON.stringify({ error: '単語名と解説本文は必須です。' }));
+            res.end(JSON.stringify({ error: '単語名と定義は必須です。' }));
             return;
           }
 
@@ -90,12 +104,13 @@ function gyukipediaLocalApiPlugin(): Plugin {
 
           const markdown = buildEntryMarkdown({
             title,
+            definition,
+            explanation: payload.explanation,
             reading: payload.reading,
             aliases: payload.aliases,
             tags: payload.tags,
             related: payload.related,
             contributors: payload.contributors,
-            body,
           });
 
           fs.mkdirSync(ENTRIES_DIR, { recursive: true });

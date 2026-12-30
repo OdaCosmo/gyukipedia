@@ -147,7 +147,9 @@ export const EntryView: React.FC<EntryViewProps> = ({
       <header className="entry-header">
         <div className="entry-header-top">
           <div>
-            {entry.reading && <div className="entry-reading">{entry.reading}</div>}
+            {entry.reading && entry.reading !== entry.title && (
+              <div className="entry-reading">{entry.reading}</div>
+            )}
             <h1 className="entry-title">{entry.title}</h1>
             {entry.aliases.length > 0 && (
               <div className="entry-aliases">別名: {entry.aliases.join(' / ')}</div>
@@ -177,28 +179,32 @@ export const EntryView: React.FC<EntryViewProps> = ({
 
         {/* Properties Row */}
         <div className="entry-properties">
-          <div className="prop-group">
-            <Tag size={13} className="prop-icon" />
-            {entry.tags.map((t) => {
-              const st = getTagStyle(t);
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  className="tag-pill clickable"
-                  style={{ background: st.bg, borderColor: st.border, color: st.text }}
-                  onClick={() => onSelectTag(t)}
-                >
-                  <span className="tag-dot" style={{ background: st.dot }} />
-                  {t}
-                </button>
-              );
-            })}
-          </div>
+          {entry.tags.length > 0 && (
+            <div className="prop-group">
+              <Tag size={13} className="prop-icon" />
+              {entry.tags.map((t) => {
+                const st = getTagStyle(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    className="tag-pill clickable"
+                    style={{ background: st.bg, borderColor: st.border, color: st.text }}
+                    onClick={() => onSelectTag(t)}
+                  >
+                    <span className="tag-dot" style={{ background: st.dot }} />
+                    {t}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="prop-meta">
-            <span>
-              <Users size={13} /> {entry.contributors.join(', ')}
-            </span>
+            {entry.contributors.length > 0 && (
+              <span>
+                <Users size={13} /> {entry.contributors.join(', ')}
+              </span>
+            )}
             <span>
               <GitCommitHorizontal size={13} /> {entry.updatedAt}
             </span>

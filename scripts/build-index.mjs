@@ -8,6 +8,18 @@ export const OUTPUT_FILE = path.join(ROOT_DIR, 'public', 'data', 'index.json');
 
 const WIKILINK_RE = /\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g;
 
+export function toHiragana(input) {
+  return String(input || '').replace(/[\u30a1-\u30f6]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0x60)
+  );
+}
+
+export function autoFillReading(title, reading) {
+  const r = String(reading || '').trim();
+  if (r) return r;
+  return toHiragana(String(title || '').trim());
+}
+
 export function slugify(input) {
   const cleaned = String(input || '')
     .trim()
@@ -23,6 +35,7 @@ export function extractWikilinks(text) {
   const links = [];
   const seen = new Set();
   if (!text) return links;
+  WIKILINK_RE.lastIndex = 0;
   let match;
   while ((match = WIKILINK_RE.exec(text)) !== null) {
     const target = match[1].trim();
@@ -40,8 +53,48 @@ function stripWikilinkSyntax(raw) {
   return m ? m[1].trim() : str;
 }
 
-function extractSummary(body) {
-  const lines = body
+export function splitDefinitionAndExplanation(body) {
+  const text = String(body || '').trim();
+  if (!text) return { definition: '', explanation: '' };
+
+  const lines = text.split(/\r?\n/);
+  const defLines = [];
+  const expLines = [];
+  let section = 'preamble';
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === '## 定義') {
+      section = 'definition';
+      continue;
+    }
+    if (trimmed === '## 解説' && section === 'definition') {
+      section = 'explanation';
+      continue;
+    }
+    if (trimmed.startsWith('## ') && section === 'definition') {
+      section = 'explanation';
+      expLines.push(line);
+      continue;
+    }
+    if (section === 'definition') {
+      defLines.push(line);
+    } else if (section === 'explanation') {
+      expLines.push(line);
+    } else {
+      defLines.push(line);
+    }
+  }
+
+  return {
+    definition: defLines.join('\n').trim(),
+    explanation: expLines.join('\n').trim(),
+  };
+}
+
+function extractSummary(definition, body) {
+  const source = definition || body;
+  const lines = source
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l && !l.startsWith('#') && !l.startsWith('>') && !l.startsWith('-'));
@@ -66,7 +119,7 @@ export function buildIndexData() {
     const data = parsed.data || {};
     const slug = path.basename(file, '.md');
     const title = String(data.title || slug).trim();
-    const reading = String(data.reading || '').trim();
+    const reading = autoFillReading(title, data.reading);
     const aliases = Array.isArray(data.aliases)
       ? data.aliases.map((a) => String(a).trim()).filter(Boolean)
       : [];
@@ -78,9 +131,10 @@ export function buildIndexData() {
       : [];
     const contributors = Array.isArray(data.contributors)
       ? data.contributors.map((c) => String(c).trim()).filter(Boolean)
-      : ['匿名'];
+      : [];
     const updatedAt = data.updated_at ? String(data.updated_at) : '2026-12-30';
     const body = parsed.content.trim();
+    const { definition, explanation } = splitDefinitionAndExplanation(body);
     const inlineLinks = extractWikilinks(body);
 
     return {
@@ -94,7 +148,9 @@ export function buildIndexData() {
       inlineLinks,
       contributors,
       updatedAt,
-      summary: extractSummary(body),
+      definition,
+      explanation,
+      summary: extractSummary(definition, body),
       body,
       rawMarkdown: raw,
     };
@@ -112,7 +168,7 @@ export function buildIndexData() {
 
   const bySlug = new Map(rawEntries.map((e) => [e.slug, e]));
   const backlinksMap = new Map(rawEntries.map((e) => [e.slug, []]));
-  const ghostMap = new Map(); // ghostTitle -> { id, title, referencedBy: Set<slug> }
+  const ghostMap = new Map();
   const edges = [];
   const edgeDedup = new Set();
   const tagCounts = new Map();
@@ -209,6 +265,8 @@ export function buildIndexData() {
       degree,
       contributors: e.contributors,
       updatedAt: e.updatedAt,
+      definition: e.definition,
+      explanation: e.explanation,
       summary: e.summary,
       body: e.body,
       rawMarkdown: e.rawMarkdown,
@@ -221,7 +279,7 @@ export function buildIndexData() {
     reading: e.reading,
     type: 'term',
     tags: e.tags,
-    primaryTag: e.tags[0] || 'その他',
+    primaryTag: e.tags[0] || '',
     summary: e.summary,
     degree: e.degree,
   }));
