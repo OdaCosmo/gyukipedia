@@ -18,7 +18,41 @@ import { SubmitModal } from './components/SubmitModal';
 import { getTagStyle } from './utils/tags';
 
 type ViewMode = 'dictionary' | 'graph';
-type SortMode = 'degree' | 'reading' | 'updated';
+type SortMode = 'alpha' | 'degree' | 'updated';
+
+function toHiragana(str: string): string {
+  return str.replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+}
+
+function getAlphaSortKey(entry: DictionaryEntry): string {
+  const title = entry.title.trim();
+  if (/^[A-Za-z0-9]/.test(title)) {
+    return `0:${title.toLowerCase()}`;
+  }
+  const reading = toHiragana((entry.reading || title).trim());
+  return `1:${reading}`;
+}
+
+function getAlphaGroup(entry: DictionaryEntry): string {
+  const title = entry.title.trim();
+  const firstTitle = title[0] || '';
+  if (/^[A-Za-z]$/.test(firstTitle)) return firstTitle.toUpperCase();
+  if (/^[0-9]$/.test(firstTitle)) return '0-9';
+
+  const hira = toHiragana((entry.reading || title).trim());
+  const ch = hira[0] || '';
+  if ('あいうえおぁぃぅぇぉ'.includes(ch)) return 'あ行';
+  if ('かきくけこがぎぐげご'.includes(ch)) return 'か行';
+  if ('さしすせそざじずぜぞ'.includes(ch)) return 'さ行';
+  if ('たちつてとだぢづでどっ'.includes(ch)) return 'た行';
+  if ('なにぬねの'.includes(ch)) return 'な行';
+  if ('はひふへほばびぶべぼぱぴぷぺぽ'.includes(ch)) return 'は行';
+  if ('まみむめも'.includes(ch)) return 'ま行';
+  if ('やゆよゃゅょ'.includes(ch)) return 'や行';
+  if ('らりるれろ'.includes(ch)) return 'ら行';
+  if ('わをん'.includes(ch)) return 'わ行';
+  return '#';
+}
 
 export const App: React.FC = () => {
   const [data, setData] = useState<GyukipediaIndex | null>(null);
@@ -28,7 +62,7 @@ export const App: React.FC = () => {
   const [trail, setTrail] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [sortMode, setSortMode] = useState<SortMode>('degree');
+  const [sortMode, setSortMode] = useState<SortMode>('alpha');
 
   // Graph View toggles (Obsidian-style)
   const [showTagNodes, setShowTagNodes] = useState(false);
@@ -113,13 +147,30 @@ export const App: React.FC = () => {
     });
 
     return [...list].sort((a, b) => {
-      if (sortMode === 'degree') return b.degree - a.degree || a.title.localeCompare(b.title, 'ja');
-      if (sortMode === 'reading') {
-        return (a.reading || a.title).localeCompare(b.reading || b.title, 'ja');
+      if (sortMode === 'alpha') {
+        return getAlphaSortKey(a).localeCompare(getAlphaSortKey(b), 'ja');
       }
+      if (sortMode === 'degree') return b.degree - a.degree || a.title.localeCompare(b.title, 'ja');
       return b.updatedAt.localeCompare(a.updatedAt);
     });
   }, [data, searchQuery, selectedTags, sortMode]);
+
+  const groupedEntries = useMemo(() => {
+    if (sortMode !== 'alpha') {
+      return [{ group: null as string | null, items: filteredEntries }];
+    }
+    const groups: { group: string; items: DictionaryEntry[] }[] = [];
+    for (const item of filteredEntries) {
+      const g = getAlphaGroup(item);
+      const last = groups[groups.length - 1];
+      if (last && last.group === g) {
+        last.items.push(item);
+      } else {
+        groups.push({ group: g, items: [item] });
+      }
+    }
+    return groups;
+  }, [filteredEntries, sortMode]);
 
   const activeEntry = useMemo(() => {
     if (!data || !activeSlug) return null;
@@ -328,45 +379,20 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            <div className="sidebar-section">
-              <div className="sidebar-label-row">
-                <span className="sidebar-label">
-                  <Tag size={12} /> ジャンル
+            {selectedTags.length > 0 && (
+              <div className="active-filter-bar">
+                <span className="active-filter-label">
+                  <Tag size={12} /> 絞り込み: {selectedTags.join(', ')}
                 </span>
-                {selectedTags.length > 0 && (
-                  <button
-                    type="button"
-                    className="text-link tiny"
-                    onClick={() => setSelectedTags([])}
-                  >
-                    すべて表示
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="text-link tiny"
+                  onClick={() => setSelectedTags([])}
+                >
+                  解除
+                </button>
               </div>
-              <div className="tag-list-wrap">
-                {data.tags.map((t) => {
-                  const st = getTagStyle(t.name);
-                  const active = selectedTags.includes(t.name);
-                  return (
-                    <button
-                      key={t.name}
-                      type="button"
-                      className={`tag-pill clickable ${active ? 'active-ring' : ''}`}
-                      style={{
-                        background: st.bg,
-                        borderColor: active ? st.dot : st.border,
-                        color: st.text,
-                      }}
-                      onClick={() => toggleTagFilter(t.name)}
-                    >
-                      <span className="tag-dot" style={{ background: st.dot }} />
-                      {t.name}
-                      <span className="tag-count">{t.count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            )}
 
             <div className="list-toolbar">
               <span>{filteredEntries.length} 語</span>
@@ -375,46 +401,36 @@ export const App: React.FC = () => {
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
                 aria-label="並び替え"
               >
+                <option value="alpha">A–Z / 五十音順</option>
                 <option value="degree">関連が多い順</option>
-                <option value="reading">五十音順</option>
                 <option value="updated">更新が新しい順</option>
               </select>
             </div>
 
             <div className="entry-list">
-              {filteredEntries.map((item) => {
-                const isActive = activeEntry?.slug === item.slug;
-                return (
-                  <button
-                    key={item.slug}
-                    type="button"
-                    className={`entry-list-item ${isActive ? 'active' : ''}`}
-                    onClick={() => selectTerm(item.slug)}
-                  >
-                    <div className="entry-list-top">
-                      <strong>{item.title}</strong>
-                      <span className="degree-badge" title="関連リンク数">
-                        {item.degree}
-                      </span>
-                    </div>
-                    <div className="entry-list-tags">
-                      {item.tags.slice(0, 3).map((t) => {
-                        const st = getTagStyle(t);
-                        return (
-                          <span
-                            key={t}
-                            className="mini-dot-label"
-                            style={{ color: st.text }}
-                          >
-                            <span className="tag-dot" style={{ background: st.dot }} />
-                            {t}
+              {groupedEntries.map(({ group, items }) => (
+                <div key={group ?? 'all'} className="entry-group">
+                  {group && <div className="entry-group-header">{group}</div>}
+                  {items.map((item) => {
+                    const isActive = activeEntry?.slug === item.slug;
+                    return (
+                      <button
+                        key={item.slug}
+                        type="button"
+                        className={`entry-list-item ${isActive ? 'active' : ''}`}
+                        onClick={() => selectTerm(item.slug)}
+                      >
+                        <div className="entry-list-top">
+                          <strong>{item.title}</strong>
+                          <span className="degree-badge" title="関連リンク数">
+                            {item.degree}
                           </span>
-                        );
-                      })}
-                    </div>
-                  </button>
-                );
-              })}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
 
               {filteredEntries.length === 0 && (
                 <div className="empty-list">
