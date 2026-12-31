@@ -18,7 +18,7 @@ import { GraphView } from './components/GraphView';
 import { EntryView } from './components/EntryView';
 import { SubmitModal } from './components/SubmitModal';
 import { getTagStyle } from './utils/tags';
-import { getAlphabetGroup, getRomajiSortKey } from './utils/romaji';
+import { getAlphabetGroup, getRomajiSortKey, toRomajiReading } from './utils/romaji';
 
 type ViewMode = 'dictionary' | 'graph';
 type SortMode = 'alpha' | 'degree' | 'updated';
@@ -122,9 +122,11 @@ export const App: React.FC = () => {
         return false;
       }
       if (!q) return true;
+      const romajiQ = toRomajiReading(q);
       return (
         e.title.toLowerCase().includes(q) ||
         e.reading.toLowerCase().includes(q) ||
+        (romajiQ.length > 0 && getRomajiSortKey(e.title, e.reading).includes(romajiQ)) ||
         e.aliases.some((a) => a.toLowerCase().includes(q)) ||
         e.tags.some((t) => t.toLowerCase().includes(q)) ||
         e.body.toLowerCase().includes(q)

@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Eye, Plus, Wand2, X } from 'lucide-react';
 import type { DictionaryEntry, GyukipediaIndex, SubmitEntryPayload } from '../types';
 import { detectUnlinkedMentions } from '../utils/markdown';
-import { toHiragana } from '../utils/romaji';
+import { hasKanji, toHiragana, toRomajiReading } from '../utils/romaji';
+import { preloadReadingTokenizer, resolveRomajiReading } from '../utils/reading';
 import { getTagStyle } from '../utils/tags';
 
 interface SubmitModalProps {
@@ -38,8 +39,13 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
   const [definition, setDefinition] = useState(initialEntry?.definition || '');
   const [explanation, setExplanation] = useState(initialEntry?.explanation || '');
   const [reading, setReading] = useState(
-    initialEntry ? initialEntry.reading : initialTitle ? toHiragana(initialTitle) : ''
+    initialEntry
+      ? initialEntry.reading
+      : initialTitle && !hasKanji(initialTitle)
+        ? toRomajiReading(initialTitle)
+        : ''
   );
+  const [convertingReading, setConvertingReading] = useState(false);
   const readingManuallyEditedRef = useRef(Boolean(initialEntry?.reading));
   const imeReadingRef = useRef('');
   const imeTitleSnapshotRef = useRef('');
@@ -86,48 +92,54 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
     [explanation, existingEntries, title]
   );
 
-  // Automatically fill reading input directly as real text when title changes
+  // Preload browser kuromoji dictionary in production when modal opens
+  useEffect(() => {
+    preloadReadingTokenizer();
+  }, []);
+
+  // Automatically fill reading input as romaji (e.g. "shibuyaekiriron") when title changes
   // (unless the user manually edited the reading field)
   useEffect(() => {
     const clean = title.trim();
     if (!clean) {
       imeReadingRef.current = '';
       imeTitleSnapshotRef.current = '';
+      setConvertingReading(false);
       if (!readingManuallyEditedRef.current) {
         setReading('');
       }
       return;
     }
 
-    if (readingManuallyEditedRef.current) return;
-
-    // If user typed via IME and title still matches IME-captured text, use IME kana
-    if (imeReadingRef.current && imeTitleSnapshotRef.current === clean) {
-      setReading(imeReadingRef.current);
+    if (readingManuallyEditedRef.current) {
+      setConvertingReading(false);
       return;
     }
 
-    const hasKanji = /[\u4e00-\u9faf\u3400-\u4dbf々]/.test(clean);
-    if (!hasKanji) {
-      setReading(toHiragana(clean));
+    // If user typed via IME and title matches the exact IME-captured text, convert IME kana to romaji
+    if (imeReadingRef.current && imeTitleSnapshotRef.current === clean) {
+      setConvertingReading(false);
+      setReading(toRomajiReading(imeReadingRef.current));
+      return;
+    }
+
+    if (!hasKanji(clean)) {
+      setConvertingReading(false);
+      setReading(toRomajiReading(clean));
       return;
     }
 
     const controller = new AbortController();
+    setConvertingReading(true);
     const timer = setTimeout(() => {
-      fetch(`/api/reading?text=${encodeURIComponent(clean)}`, { signal: controller.signal })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((json) => {
-          if (readingManuallyEditedRef.current) return;
-          if (json && typeof json.reading === 'string' && json.reading.trim()) {
-            setReading(json.reading.trim());
-          } else {
-            setReading(toHiragana(clean));
-          }
+      resolveRomajiReading(clean, controller.signal)
+        .then((romaji) => {
+          if (controller.signal.aborted || readingManuallyEditedRef.current) return;
+          setReading(romaji);
         })
-        .catch(() => {
-          if (!controller.signal.aborted && !readingManuallyEditedRef.current) {
-            setReading(toHiragana(clean));
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setConvertingReading(false);
           }
         });
     }, 150);
@@ -135,6 +147,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
     return () => {
       clearTimeout(timer);
       controller.abort();
+      setConvertingReading(false);
     };
   }, [title]);
 
@@ -151,18 +164,26 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
 
   const handleTitleCompositionEnd = (e: React.CompositionEvent<HTMLInputElement>) => {
     const nextTitle = (e.currentTarget.value || '').trim();
+    const committed = (e.data || '').trim();
     const captured = lastCompKanaRef.current;
-    if (captured && nextTitle) {
+    if (captured && nextTitle && committed) {
       const prevTitle = imeTitleSnapshotRef.current;
-      if (prevTitle && nextTitle.startsWith(prevTitle)) {
+      if (prevTitle && nextTitle === `${prevTitle}${committed}`) {
         imeReadingRef.current = imeReadingRef.current + captured;
-      } else {
+        imeTitleSnapshotRef.current = nextTitle;
+      } else if (nextTitle === committed) {
         imeReadingRef.current = captured;
+        imeTitleSnapshotRef.current = nextTitle;
+      } else {
+        imeReadingRef.current = '';
+        imeTitleSnapshotRef.current = '';
       }
-      imeTitleSnapshotRef.current = nextTitle;
-      if (!readingManuallyEditedRef.current) {
-        setReading(imeReadingRef.current);
+      if (imeReadingRef.current && imeTitleSnapshotRef.current === nextTitle && !readingManuallyEditedRef.current) {
+        setReading(toRomajiReading(imeReadingRef.current));
       }
+    } else {
+      imeReadingRef.current = '';
+      imeTitleSnapshotRef.current = '';
     }
     lastCompKanaRef.current = '';
   };
@@ -211,7 +232,8 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
 
   const markdownPreview = useMemo(() => {
     const cleanTitle = title.trim() || '(未入力)';
-    const finalReading = reading.trim() || toHiragana(cleanTitle);
+    const finalReading =
+      reading.trim() || (!hasKanji(cleanTitle) ? toRomajiReading(cleanTitle) : '');
     const aliases = aliasesText
       .split(/[,、]/)
       .map((s) => s.trim())
@@ -223,7 +245,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
     const lines = [
       '---',
       `title: ${JSON.stringify(cleanTitle)}`,
-      `reading: ${JSON.stringify(finalReading)}`,
+      ...(finalReading ? [`reading: ${JSON.stringify(finalReading)}`] : []),
       ...(aliases.length ? ['aliases:', ...aliases.map((a) => `  - ${JSON.stringify(a)}`)] : []),
       ...(tags.length ? ['tags:', ...tags.map((t) => `  - ${JSON.stringify(t)}`)] : []),
       ...(related.length ? ['related:', ...related.map((r) => `  - ${JSON.stringify(`[[${r}]]`)}`)] : []),
@@ -269,12 +291,17 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
         ])
       );
 
+      let resolvedReading = reading.trim();
+      if (!resolvedReading && title.trim()) {
+        resolvedReading = await resolveRomajiReading(title.trim());
+      }
+
       const payload: SubmitEntryPayload = {
         slug: initialEntry?.slug,
         title: title.trim(),
         definition: definition.trim(),
         explanation: explanation.trim(),
-        reading: reading.trim(),
+        reading: resolvedReading,
         aliases: aliasesText
           .split(/[,、]/)
           .map((s) => s.trim())
@@ -344,7 +371,8 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="modal-form single-col">
+        <form onSubmit={handleSubmit} className="modal-form-shell">
+          <div className="modal-form single-col">
           {/* Required Field 1: Term Title */}
           <label className="field field-required">
             <span className="field-label-row">
@@ -458,8 +486,10 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
                 {/* Optional: Reading */}
                 <label className="field field-optional">
                   <span className="field-label-row">
-                    <span>読み仮名</span>
-                    <span className="optional-badge">任意・自動補完</span>
+                    <span>読み方</span>
+                    <span className="optional-badge">
+                      {convertingReading ? '自動補完中...' : '任意・自動補完'}
+                    </span>
                   </span>
                   <input
                     type="text"
@@ -469,7 +499,10 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
                       readingManuallyEditedRef.current = val.trim().length > 0;
                       setReading(val);
                     }}
-                    placeholder="例: とうだいじっせんもし"
+                    placeholder="例: toudaijissenmoshi"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
                   />
                 </label>
 
@@ -622,6 +655,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
           </div>
 
           {error && <div className="error-box">{error}</div>}
+          </div>
 
           <div className="modal-footer compact">
             <button type="button" className="btn ghost" onClick={onClose}>

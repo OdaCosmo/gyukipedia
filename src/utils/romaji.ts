@@ -11,11 +11,13 @@ const DIGRAPHS: Record<string, string> = {
   ぴゃ: 'pya', ぴゅ: 'pyu', ぴょ: 'pyo',
   みゃ: 'mya', みゅ: 'myu', みょ: 'myo',
   りゃ: 'rya', りゅ: 'ryu', りょ: 'ryo',
-  ふぁ: 'fa', ふぃ: 'fi', ふぇ: 'fe', ふぉ: 'fo',
-  てぃ: 'ti', でぃ: 'di', とぅ: 'tu', どぅ: 'du',
+  ふぁ: 'fa', ふぃ: 'fi', ふぇ: 'fe', ふぉ: 'fo', ふゅ: 'fyu',
+  てぃ: 'ti', てゅ: 'tyu', でぃ: 'di', でゅ: 'dyu', とぅ: 'tu', どぅ: 'du',
   うぃ: 'wi', うぇ: 'we', うぉ: 'wo',
   ゔぁ: 'va', ゔぃ: 'vi', ゔぇ: 've', ゔぉ: 'vo',
   しぇ: 'she', じぇ: 'je', ちぇ: 'che',
+  つぁ: 'tsa', つぃ: 'tsi', つぇ: 'tse', つぉ: 'tso',
+  くぁ: 'kwa', くぃ: 'kwi', くぇ: 'kwe', くぉ: 'kwo',
 };
 
 const MONOGRAPHS: Record<string, string> = {
@@ -39,8 +41,20 @@ const MONOGRAPHS: Record<string, string> = {
   ゔ: 'vu',
 };
 
+export const HAS_KANJI_RE = /[\u4e00-\u9faf\u3400-\u4dbf々〆ヶ]/;
+
+export function hasKanji(input: string): boolean {
+  return HAS_KANJI_RE.test(input);
+}
+
+export function normalizeWidth(input: string): string {
+  return input
+    .replace(/[\uff01-\uff5e]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/\u3000/g, ' ');
+}
+
 export function toHiragana(input: string): string {
-  return input.replace(/[\u30a1-\u30f6]/g, (ch) =>
+  return normalizeWidth(input).replace(/[\u30a1-\u30f6]/g, (ch) =>
     String.fromCharCode(ch.charCodeAt(0) - 0x60)
   );
 }
@@ -88,6 +102,13 @@ export function kanaToRomaji(input: string): string {
   }
 
   return out;
+}
+
+export function toRomajiReading(input: string): string {
+  return kanaToRomaji(input)
+    .replace(/[\s・･]+/g, '')
+    .toLowerCase()
+    .trim();
 }
 
 export function getRomajiSortKey(title: string, reading?: string): string {

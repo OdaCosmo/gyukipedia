@@ -168,9 +168,87 @@ function gyukipediaLocalApiPlugin(): Plugin {
   };
 }
 
+function getPatchedKuromojiScript(): string {
+  const srcPath = path.resolve('node_modules', 'kuromoji', 'build', 'kuromoji.js');
+  const raw = fs.readFileSync(srcPath, 'utf-8');
+  const target = [
+    '        var arraybuffer = this.response;',
+    '',
+    '        var gz = new zlib.Zlib.Gunzip(new Uint8Array(arraybuffer));',
+    '        var typed_array = gz.decompress();',
+    '        callback(null, typed_array.buffer);',
+  ].join('\n');
+  const replacement = [
+    '        var arraybuffer = this.response;',
+    '        var bytes = new Uint8Array(arraybuffer);',
+    '        if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {',
+    '            var gz = new zlib.Zlib.Gunzip(bytes);',
+    '            var typed_array = gz.decompress();',
+    '            callback(null, typed_array.buffer);',
+    '        } else {',
+    '            callback(null, arraybuffer);',
+    '        }',
+  ].join('\n');
+  return raw.includes(target) ? raw.replace(target, replacement) : raw;
+}
+
+function kuromojiBrowserAssetsPlugin(): Plugin {
+  const dictSrcDir = path.resolve('node_modules', 'kuromoji', 'dict');
+
+  const attachKuromojiMiddleware = (
+    middlewares: import('vite').Connect.Server
+  ) => {
+    middlewares.use('/kuromoji', (req, res, next) => {
+      if (req.method !== 'GET') {
+        next();
+        return;
+      }
+      const urlPath = (req.url || '').split('?')[0];
+      if (urlPath === '/kuromoji.js') {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.end(getPatchedKuromojiScript());
+        return;
+      }
+      if (urlPath.startsWith('/dict/')) {
+        const fileName = path.basename(urlPath);
+        const filePath = path.join(dictSrcDir, fileName);
+        if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/octet-stream');
+          fs.createReadStream(filePath).pipe(res);
+          return;
+        }
+      }
+      next();
+    });
+  };
+
+  return {
+    name: 'gyukipedia-kuromoji-browser-assets',
+    configureServer(server) {
+      attachKuromojiMiddleware(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachKuromojiMiddleware(server.middlewares);
+    },
+    closeBundle() {
+      const outDir = path.resolve('dist', 'kuromoji');
+      const outDictDir = path.join(outDir, 'dict');
+      fs.mkdirSync(outDictDir, { recursive: true });
+      fs.writeFileSync(path.join(outDir, 'kuromoji.js'), getPatchedKuromojiScript(), 'utf-8');
+      for (const file of fs.readdirSync(dictSrcDir)) {
+        if (file.endsWith('.dat.gz')) {
+          fs.copyFileSync(path.join(dictSrcDir, file), path.join(outDictDir, file));
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), gyukipediaLocalApiPlugin()],
+  plugins: [react(), gyukipediaLocalApiPlugin(), kuromojiBrowserAssetsPlugin()],
   server: {
     port: 5173,
     strictPort: false,
