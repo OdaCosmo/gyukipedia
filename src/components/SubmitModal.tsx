@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Eye, Plus, Wand2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Eye, Plus, Search, Sparkles, Wand2, X } from 'lucide-react';
 import type { DictionaryEntry, GyukipediaIndex, SubmitEntryPayload } from '../types';
 import { detectUnlinkedMentions } from '../utils/markdown';
 import { hasKanji, toHiragana, toRomajiReading } from '../utils/romaji';
 import { preloadReadingTokenizer, resolveRomajiReading } from '../utils/reading';
+import { buildRelatedCorpusIndex, recommendRelatedEntries } from '../utils/recommend';
 import { getTagStyle } from '../utils/tags';
 
 interface SubmitModalProps {
@@ -55,6 +56,9 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
   const [customTag, setCustomTag] = useState('');
   const [related, setRelated] = useState<string[]>(initialEntry?.explicitRelated || []);
   const [relatedQuery, setRelatedQuery] = useState('');
+  const [browseTag, setBrowseTag] = useState<string | null>(null);
+  const [showAllRecs, setShowAllRecs] = useState(false);
+  const [showAllBrowse, setShowAllBrowse] = useState(false);
   const [contributor, setContributor] = useState('');
 
   // Keep optional fields collapsed on new entry to minimize cognitive load
@@ -68,19 +72,67 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
     return Array.from(set);
   }, [existingTags, tags]);
 
-  const relatedSuggestions = useMemo(() => {
+  const relatedCorpus = useMemo(
+    () => buildRelatedCorpusIndex(existingEntries),
+    [existingEntries]
+  );
+
+  const hasDraftSignalForRelated = Boolean(
+    title.trim() || definition.trim() || explanation.trim() || tags.length > 0 || related.length > 0
+  );
+
+  const recommendedRelated = useMemo(
+    () =>
+      recommendRelatedEntries(
+        relatedCorpus,
+        {
+          title,
+          definition,
+          explanation,
+          tags,
+          selectedRelated: related,
+          existingEntries,
+          excludeSlug: initialEntry?.slug,
+        },
+        12
+      ),
+    [relatedCorpus, title, definition, explanation, tags, related, existingEntries, initialEntry?.slug]
+  );
+
+  const filteredBrowseEntries = useMemo(() => {
     const q = relatedQuery.trim().toLowerCase();
-    return existingEntries
-      .filter((e) => e.title !== title.trim() && !related.includes(e.title))
-      .filter(
-        (e) =>
-          !q ||
-          e.title.toLowerCase().includes(q) ||
-          e.reading.toLowerCase().includes(q) ||
-          e.aliases.some((a) => a.toLowerCase().includes(q))
-      )
-      .slice(0, 6);
-  }, [existingEntries, relatedQuery, related, title]);
+    const romajiQ = q ? toRomajiReading(q) : '';
+    if (!q && !browseTag) return [];
+
+    const selectedLower = new Set(related.map((r) => r.trim().toLowerCase()));
+    const selfLower = title.trim().toLowerCase();
+
+    const matched = existingEntries.filter((e) => {
+      if (initialEntry?.slug && e.slug === initialEntry.slug) return false;
+      if (selfLower && e.title.toLowerCase() === selfLower) return false;
+      if (selectedLower.has(e.title.toLowerCase())) return false;
+      if (browseTag && !e.tags.includes(browseTag)) return false;
+      if (!q) return true;
+      return (
+        e.title.toLowerCase().includes(q) ||
+        e.reading.toLowerCase().includes(q) ||
+        (romajiQ.length > 0 && toRomajiReading(e.reading || e.title).includes(romajiQ)) ||
+        e.aliases.some((a) => a.toLowerCase().includes(q)) ||
+        e.tags.some((t) => t.toLowerCase().includes(q)) ||
+        e.definition.toLowerCase().includes(q) ||
+        e.summary.toLowerCase().includes(q)
+      );
+    });
+
+    return matched.sort((a, b) => {
+      if (q) {
+        const aTitle = a.title.toLowerCase().includes(q) ? 1 : 0;
+        const bTitle = b.title.toLowerCase().includes(q) ? 1 : 0;
+        if (aTitle !== bTitle) return bTitle - aTitle;
+      }
+      return b.degree - a.degree || a.title.localeCompare(b.title, 'ja');
+    });
+  }, [existingEntries, relatedQuery, browseTag, related, title, initialEntry?.slug]);
 
   const unlinkedInDefinition = useMemo(
     () => detectUnlinkedMentions(definition, existingEntries, title),
@@ -557,8 +609,9 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
                 <div className="field field-optional">
                   <span className="field-label-row">
                     <span>関連語リンク</span>
-                    <span className="optional-badge">任意</span>
+                    <span className="optional-badge">任意・自動提案</span>
                   </span>
+
                   {related.length > 0 && (
                     <div className="selected-related">
                       {related.map((r) => (
@@ -571,43 +624,191 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
                       ))}
                     </div>
                   )}
+
                   <div className="related-picker">
-                    <input
-                      type="text"
-                      value={relatedQuery}
-                      onChange={(e) => setRelatedQuery(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && relatedQuery.trim()) {
-                          e.preventDefault();
-                          addRelated(relatedQuery);
-                        }
-                      }}
-                      placeholder="単語を検索して追加（未登録語も Enter で追加可）"
-                    />
-                    <div className="suggestion-row">
-                      {relatedSuggestions.map((e) => (
+                    {/* Auto-recommended related terms based on draft content, tags & graph */}
+                    {!relatedQuery.trim() && !browseTag && recommendedRelated.length > 0 && (
+                      <div className="related-rec-panel">
+                        <div className="related-rec-head">
+                          <span className="related-rec-title">
+                            <Sparkles size={12} />
+                            {hasDraftSignalForRelated
+                              ? '入力内容からのおすすめ関連語'
+                              : 'よく参照される定番語'}
+                          </span>
+                          {recommendedRelated.length > 5 && (
+                            <button
+                              type="button"
+                              className="text-link tiny"
+                              onClick={() => setShowAllRecs((v) => !v)}
+                            >
+                              {showAllRecs
+                                ? '折りたたむ'
+                                : `他 ${recommendedRelated.length - 5}件を見る`}
+                            </button>
+                          )}
+                        </div>
+                        <div className="related-rec-list">
+                          {(showAllRecs ? recommendedRelated : recommendedRelated.slice(0, 5)).map(
+                            ({ entry, reason, kind }) => (
+                              <button
+                                key={entry.slug}
+                                type="button"
+                                className="related-rec-card"
+                                onClick={() => addRelated(entry.title)}
+                              >
+                                <div className="related-rec-top">
+                                  <span className="related-rec-name">
+                                    <Plus size={12} />
+                                    {entry.title}
+                                  </span>
+                                  <span className={`rec-reason ${kind}`}>{reason}</span>
+                                </div>
+                                {entry.summary && (
+                                  <span className="rec-summary">{entry.summary}</span>
+                                )}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Search by keyword / meaning / tag */}
+                    <div className="related-search-wrap">
+                      <Search size={13} className="related-search-icon" />
+                      <input
+                        type="text"
+                        value={relatedQuery}
+                        onChange={(e) => {
+                          setRelatedQuery(e.target.value);
+                          setShowAllBrowse(false);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && relatedQuery.trim()) {
+                            e.preventDefault();
+                            addRelated(relatedQuery);
+                          }
+                        }}
+                        placeholder="単語名・意味・タグで検索（未登録語も Enter 可）"
+                      />
+                      {relatedQuery && (
                         <button
-                          key={e.slug}
                           type="button"
-                          className="suggest-pill"
-                          onClick={() => addRelated(e.title)}
+                          className="clear-btn"
+                          onClick={() => setRelatedQuery('')}
+                          aria-label="検索をクリア"
                         >
-                          <Plus size={11} /> {e.title}
+                          <X size={13} />
                         </button>
-                      ))}
-                      {relatedQuery.trim() &&
-                        !existingEntries.some(
-                          (e) => e.title.toLowerCase() === relatedQuery.trim().toLowerCase()
-                        ) && (
-                          <button
-                            type="button"
-                            className="suggest-pill ghost"
-                            onClick={() => addRelated(relatedQuery.trim())}
-                          >
-                            <Plus size={11} /> 未登録「{relatedQuery.trim()}」を追加
-                          </button>
-                        )}
+                      )}
                     </div>
+
+                    {/* Browse existing terms by tag without memorizing names */}
+                    {existingTags.length > 0 && (
+                      <div className="browse-tag-row" aria-label="タグから関連語を探す">
+                        <span className="browse-tag-label">タグから探す:</span>
+                        {existingTags.map((t) => {
+                          const active = browseTag === t;
+                          const st = getTagStyle(t);
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              className={`browse-tag-chip ${active ? 'active' : ''}`}
+                              style={
+                                active
+                                  ? { background: st.bg, borderColor: st.dot, color: st.text }
+                                  : undefined
+                              }
+                              onClick={() => {
+                                setBrowseTag((cur) => (cur === t ? null : t));
+                                setShowAllBrowse(false);
+                              }}
+                            >
+                              {t}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Search / Tag browse results */}
+                    {(relatedQuery.trim() || browseTag) && (
+                      <div className="related-browse-panel">
+                        <div className="related-rec-head">
+                          <span className="related-rec-title">
+                            {browseTag && !relatedQuery.trim()
+                              ? `「${browseTag}」の単語 (${filteredBrowseEntries.length}件)`
+                              : `検索結果 (${filteredBrowseEntries.length}件)`}
+                          </span>
+                          <div className="related-browse-actions">
+                            {filteredBrowseEntries.length > 6 && (
+                              <button
+                                type="button"
+                                className="text-link tiny"
+                                onClick={() => setShowAllBrowse((v) => !v)}
+                              >
+                                {showAllBrowse
+                                  ? '折りたたむ'
+                                  : `すべて表示 (${filteredBrowseEntries.length}件)`}
+                              </button>
+                            )}
+                            {browseTag && (
+                              <button
+                                type="button"
+                                className="text-link tiny"
+                                onClick={() => setBrowseTag(null)}
+                              >
+                                絞込解除
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {filteredBrowseEntries.length > 0 ? (
+                          <div className="related-rec-list">
+                            {(showAllBrowse
+                              ? filteredBrowseEntries
+                              : filteredBrowseEntries.slice(0, 6)
+                            ).map((e) => (
+                              <button
+                                key={e.slug}
+                                type="button"
+                                className="related-rec-card"
+                                onClick={() => addRelated(e.title)}
+                              >
+                                <div className="related-rec-top">
+                                  <span className="related-rec-name">
+                                    <Plus size={12} />
+                                    {e.title}
+                                  </span>
+                                  {e.tags[0] && (
+                                    <span className="rec-reason tag">{e.tags[0]}</span>
+                                  )}
+                                </div>
+                                {e.summary && <span className="rec-summary">{e.summary}</span>}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="related-empty-note">該当する登録語はありません</div>
+                        )}
+
+                        {relatedQuery.trim() &&
+                          !existingEntries.some(
+                            (e) => e.title.toLowerCase() === relatedQuery.trim().toLowerCase()
+                          ) && (
+                            <button
+                              type="button"
+                              className="suggest-pill ghost"
+                              onClick={() => addRelated(relatedQuery.trim())}
+                            >
+                              <Plus size={11} /> 未登録「{relatedQuery.trim()}」を追加
+                            </button>
+                          )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
