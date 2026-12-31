@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  ChevronLeft,
   Dice5,
   Filter,
   GitBranch,
+  List,
   Network,
   Plus,
   Search,
@@ -20,6 +22,7 @@ import { getAlphabetGroup, getRomajiSortKey } from './utils/romaji';
 
 type ViewMode = 'dictionary' | 'graph';
 type SortMode = 'alpha' | 'degree' | 'updated';
+type MobilePane = 'list' | 'article';
 
 export const App: React.FC = () => {
   const [data, setData] = useState<GyukipediaIndex | null>(null);
@@ -30,6 +33,11 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>('alpha');
+
+  // Mobile-only navigation state (ignored on desktop > 768px)
+  const [mobilePane, setMobilePane] = useState<MobilePane>('article');
+  const [graphDrawerOpen, setGraphDrawerOpen] = useState(false);
+  const centerPaneRef = useRef<HTMLElement | null>(null);
 
   // Graph View toggles (Obsidian-style)
   const [showTagNodes, setShowTagNodes] = useState(false);
@@ -67,8 +75,16 @@ export const App: React.FC = () => {
   const selectTerm = (slug: string) => {
     setActiveSlug(slug);
     setViewMode('dictionary');
+    setMobilePane('article');
+    setGraphDrawerOpen(false);
     setTrail((prev) => (prev[prev.length - 1] === slug ? prev : [...prev, slug]));
   };
+
+  useEffect(() => {
+    if (centerPaneRef.current) {
+      centerPaneRef.current.scrollTo({ top: 0 });
+    }
+  }, [activeSlug]);
 
   const toggleTagFilter = (tag: string) => {
     setSelectedTags((prev) =>
@@ -202,7 +218,9 @@ export const App: React.FC = () => {
           </button>
           <button type="button" className="btn primary" onClick={() => openNewTermModal()}>
             <Plus size={15} />
-            新語を追加
+            <span>
+              <span className="hide-sm">新語を</span>追加
+            </span>
           </button>
         </div>
       </header>
@@ -210,7 +228,20 @@ export const App: React.FC = () => {
       {/* Main Content */}
       {viewMode === 'graph' ? (
         <main className="global-graph-layout">
-          <aside className="graph-sidebar">
+          <aside className={`graph-sidebar ${graphDrawerOpen ? 'mobile-drawer-open' : ''}`}>
+            <div className="mobile-drawer-header">
+              <span className="sidebar-label">
+                <Filter size={13} /> グラフ絞り込み・設定
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setGraphDrawerOpen(false)}
+                aria-label="閉じる"
+              >
+                <X size={16} />
+              </button>
+            </div>
             <div className="sidebar-section">
               <div className="search-box">
                 <Search size={14} />
@@ -315,6 +346,19 @@ export const App: React.FC = () => {
           </aside>
 
           <section className="global-graph-stage">
+            <button
+              type="button"
+              className="mobile-graph-filter-btn"
+              onClick={() => setGraphDrawerOpen(true)}
+            >
+              <Filter size={14} />
+              <span>絞り込み・設定</span>
+              {(selectedTags.length > 0 || searchQuery.trim()) && (
+                <span className="mobile-filter-badge">
+                  {selectedTags.length + (searchQuery.trim() ? 1 : 0)}
+                </span>
+              )}
+            </button>
             <GraphView
               nodes={data.graph.nodes}
               edges={data.graph.edges}
@@ -333,7 +377,9 @@ export const App: React.FC = () => {
       ) : (
         <main className="dictionary-layout">
           {/* Left Pane: Search, Tags, Term List */}
-          <aside className="left-sidebar">
+          <aside
+            className={`left-sidebar ${mobilePane !== 'list' ? 'mobile-pane-hidden' : ''}`}
+          >
             <div className="sidebar-section">
               <div className="search-box">
                 <Search size={14} />
@@ -422,7 +468,20 @@ export const App: React.FC = () => {
           </aside>
 
           {/* Center Pane: Dictionary Article */}
-          <section className="center-pane">
+          <section
+            ref={centerPaneRef}
+            className={`center-pane ${mobilePane !== 'article' ? 'mobile-pane-hidden' : ''}`}
+          >
+            <div className="mobile-article-bar">
+              <button
+                type="button"
+                className="mobile-back-btn"
+                onClick={() => setMobilePane('list')}
+              >
+                <ChevronLeft size={16} />
+                <span>単語一覧・検索 ({filteredEntries.length})</span>
+              </button>
+            </div>
             {activeEntry && (
               <EntryView
                 entry={activeEntry}
@@ -431,6 +490,7 @@ export const App: React.FC = () => {
                 onSelectTerm={selectTerm}
                 onSelectTag={(tag) => {
                   setSelectedTags([tag]);
+                  setMobilePane('list');
                 }}
                 onEditEntry={openEditModal}
                 onCreateGhost={(ghostTitle) => openNewTermModal(ghostTitle)}
@@ -491,6 +551,47 @@ export const App: React.FC = () => {
           </aside>
         </main>
       )}
+
+      {/* Mobile Bottom Navigation (hidden on desktop > 768px) */}
+      <nav className="mobile-bottom-nav" aria-label="モバイルナビゲーション">
+        <button
+          type="button"
+          className={`mobile-nav-btn ${
+            viewMode === 'dictionary' && mobilePane === 'list' ? 'active' : ''
+          }`}
+          onClick={() => {
+            setViewMode('dictionary');
+            setMobilePane('list');
+          }}
+        >
+          <List size={18} />
+          <span>単語一覧</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-btn ${
+            viewMode === 'dictionary' && mobilePane === 'article' ? 'active' : ''
+          }`}
+          onClick={() => {
+            setViewMode('dictionary');
+            setMobilePane('article');
+          }}
+        >
+          <BookOpen size={18} />
+          <span>辞典記事</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-nav-btn ${viewMode === 'graph' ? 'active' : ''}`}
+          onClick={() => {
+            setViewMode('graph');
+            setGraphDrawerOpen(false);
+          }}
+        >
+          <Network size={18} />
+          <span>全体グラフ</span>
+        </button>
+      </nav>
 
       {/* Submit / Edit Modal */}
       {modalOpen && (

@@ -460,12 +460,12 @@ export const GraphView: React.FC<GraphViewProps> = ({
       return { x: (sx - x) / k, y: (sy - y) / k };
     };
 
-    const findNodeAt = (sx: number, sy: number): SimNode | null => {
+    const findNodeAt = (sx: number, sy: number, pad = 6): SimNode | null => {
       const { x: wx, y: wy } = screenToWorld(sx, sy);
       const { k } = transformRef.current;
       for (let i = simNodesRef.current.length - 1; i >= 0; i--) {
         const n = simNodesRef.current[i];
-        const r = nodeRadius(n) + 6 / k;
+        const r = nodeRadius(n) + pad / k;
         const dx = wx - n.x;
         const dy = wy - n.y;
         if (dx * dx + dy * dy <= r * r) {
@@ -587,11 +587,128 @@ export const GraphView: React.FC<GraphViewProps> = ({
       drawRef.current();
     };
 
+    let pinchDist = 0;
+    let pinchOriginK = 1;
+    let pinchWorldX = 0;
+    let pinchWorldY = 0;
+
+    const getTouchOffset = (t: Touch) => {
+      const rect = canvas.getBoundingClientRect();
+      return { sx: t.clientX - rect.left, sy: t.clientY - rect.top };
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      if (e.touches.length === 1) {
+        const { sx, sy } = getTouchOffset(e.touches[0]);
+        startX = sx;
+        startY = sy;
+        moved = false;
+        pinchDist = 0;
+        const hit = findNodeAt(sx, sy, 14);
+        if (hit) {
+          draggingNode = hit;
+          hit.fx = hit.x;
+          hit.fy = hit.y;
+          simRef.current?.alphaTarget(0.25).restart();
+        } else {
+          panning = true;
+          panOriginX = transformRef.current.x;
+          panOriginY = transformRef.current.y;
+        }
+      } else if (e.touches.length === 2) {
+        e.preventDefault();
+        if (draggingNode) {
+          draggingNode.fx = null;
+          draggingNode.fy = null;
+          draggingNode = null;
+          simRef.current?.alphaTarget(0);
+        }
+        panning = false;
+        moved = true;
+        const p1 = getTouchOffset(e.touches[0]);
+        const p2 = getTouchOffset(e.touches[1]);
+        pinchDist = Math.hypot(p2.sx - p1.sx, p2.sy - p1.sy) || 1;
+        pinchOriginK = transformRef.current.k;
+        const midX = (p1.sx + p2.sx) / 2;
+        const midY = (p1.sy + p2.sy) / 2;
+        const w = screenToWorld(midX, midY);
+        pinchWorldX = w.x;
+        pinchWorldY = w.y;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchDist > 0) {
+        e.preventDefault();
+        const p1 = getTouchOffset(e.touches[0]);
+        const p2 = getTouchOffset(e.touches[1]);
+        const dist = Math.hypot(p2.sx - p1.sx, p2.sy - p1.sy);
+        const midX = (p1.sx + p2.sx) / 2;
+        const midY = (p1.sy + p2.sy) / 2;
+        const nextK = Math.max(0.28, Math.min(3.5, pinchOriginK * (dist / pinchDist)));
+        transformRef.current = {
+          k: nextK,
+          x: midX - pinchWorldX * nextK,
+          y: midY - pinchWorldY * nextK,
+        };
+        drawRef.current();
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        e.preventDefault();
+        const { sx, sy } = getTouchOffset(e.touches[0]);
+        if (Math.hypot(sx - startX, sy - startY) > 6) moved = true;
+
+        if (draggingNode) {
+          const { x: wx, y: wy } = screenToWorld(sx, sy);
+          draggingNode.fx = wx;
+          draggingNode.fy = wy;
+          drawRef.current();
+          return;
+        }
+
+        if (panning) {
+          transformRef.current.x = panOriginX + (sx - startX);
+          transformRef.current.y = panOriginY + (sy - startY);
+          drawRef.current();
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length > 0) return;
+      if (draggingNode) {
+        draggingNode.fx = null;
+        draggingNode.fy = null;
+        simRef.current?.alphaTarget(0);
+        if (!moved) {
+          const clicked = draggingNode;
+          if (clicked.type === 'term') {
+            onSelectTerm(clicked.id);
+          } else if (clicked.type === 'ghost') {
+            onCreateGhost?.(clicked.label);
+          } else if (clicked.type === 'tag') {
+            onSelectTag?.(clicked.primaryTag);
+          }
+        }
+        draggingNode = null;
+      } else if (panning) {
+        panning = false;
+      }
+      pinchDist = 0;
+    };
+
     canvas.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
     canvas.addEventListener('mouseleave', onMouseLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd);
+    canvas.addEventListener('touchcancel', onTouchEnd);
 
     return () => {
       canvas.removeEventListener('mousedown', onMouseDown);
@@ -599,6 +716,10 @@ export const GraphView: React.FC<GraphViewProps> = ({
       window.removeEventListener('mouseup', onMouseUp);
       canvas.removeEventListener('mouseleave', onMouseLeave);
       canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchEnd);
     };
   }, [onSelectTerm, onSelectTag, onCreateGhost]);
 
@@ -625,7 +746,10 @@ export const GraphView: React.FC<GraphViewProps> = ({
 
   return (
     <div ref={containerRef} className="graph-canvas-wrap">
-      <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+      <canvas
+        ref={canvasRef}
+        style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
+      />
 
       {/* Zoom controls */}
       <div className="graph-controls">
