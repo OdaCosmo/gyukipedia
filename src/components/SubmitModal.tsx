@@ -13,7 +13,12 @@ interface SubmitModalProps {
   initialEntry?: DictionaryEntry | null;
   initialTitle?: string;
   onClose: () => void;
-  onSaved: (newIndex: GyukipediaIndex | null, savedSlug: string, info: string) => void;
+  onSaved: (
+    newIndex: GyukipediaIndex | null,
+    savedSlug: string,
+    info: string,
+    submittedPayload?: SubmitEntryPayload
+  ) => void;
 }
 
 const DEFAULT_TAG_SUGGESTIONS = [
@@ -397,7 +402,7 @@ export const SubmitModal: React.FC<SubmitModalProps> = ({
       if (data.mode === 'github-pr') {
         onSaved(null, data.slug, `PR #${data.prNumber}（承認後に自動反映）`);
       } else if (data.mode === 'github-direct') {
-        onSaved(null, data.slug, 'コミット完了（約1分でサイト反映）');
+        onSaved(null, data.slug, 'サイト全体へ反映中（約30秒）', payload);
       } else {
         onSaved(data.index, data.slug, data.fileName);
       }

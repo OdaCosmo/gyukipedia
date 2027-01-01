@@ -20,6 +20,12 @@ import { SubmitModal } from './components/SubmitModal';
 import { getTagStyle } from './utils/tags';
 import { getAlphabetGroup, getRomajiSortKey, toRomajiReading } from './utils/romaji';
 import { getDisplayAliases } from './utils/aliases';
+import {
+  applyOverlaysToIndex,
+  createPendingOverlay,
+  pruneDeployedOverlays,
+  savePendingOverlay,
+} from './utils/optimistic';
 
 type ViewMode = 'dictionary' | 'graph';
 type SortMode = 'alpha' | 'degree' | 'updated';
@@ -50,6 +56,7 @@ export const App: React.FC = () => {
   const [editingEntry, setEditingEntry] = useState<DictionaryEntry | null>(null);
   const [prefillTitle, setPrefillTitle] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const baseIndexRef = useRef<GyukipediaIndex | null>(null);
   const pollTimerRef = useRef<number | null>(null);
 
   const fetchLatestIndex = async (): Promise<GyukipediaIndex> => {
@@ -62,17 +69,61 @@ export const App: React.FC = () => {
     return (await res.json()) as GyukipediaIndex;
   };
 
+  const pollUntilPendingSynced = () => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+
+    let attempts = 0;
+    const maxAttempts = 30; // up to ~3 minutes (every 6s)
+
+    pollTimerRef.current = window.setInterval(async () => {
+      attempts += 1;
+      try {
+        const fresh = await fetchLatestIndex();
+        const prevGeneratedAt = baseIndexRef.current?.generatedAt;
+        if (fresh.generatedAt !== prevGeneratedAt) {
+          baseIndexRef.current = fresh;
+          const remaining = pruneDeployedOverlays(fresh);
+          setData(applyOverlaysToIndex(fresh, remaining));
+
+          if (remaining.length === 0) {
+            if (pollTimerRef.current !== null) {
+              window.clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            return;
+          }
+        }
+      } catch {
+        // Ignore transient network errors while polling
+      }
+
+      if (attempts >= maxAttempts && pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    }, 6000);
+  };
+
   useEffect(() => {
     fetchLatestIndex()
       .then((json) => {
-        setData(json);
-        if (json.entries.length > 0) {
+        baseIndexRef.current = json;
+        const remaining = pruneDeployedOverlays(json);
+        const merged = applyOverlaysToIndex(json, remaining);
+        setData(merged);
+        if (merged.entries.length > 0) {
           const initial =
-            json.entries.find((e) => e.slug === 'gyurareru') ||
-            json.entries.find((e) => e.slug === 'piero') ||
-            json.entries[0];
+            merged.entries.find((e) => e.slug === 'gyurareru') ||
+            merged.entries.find((e) => e.slug === 'piero') ||
+            merged.entries[0];
           setActiveSlug(initial.slug);
           setTrail([initial.slug]);
+        }
+        if (remaining.length > 0) {
+          pollUntilPendingSynced();
         }
       })
       .finally(() => setLoading(false));
@@ -83,42 +134,6 @@ export const App: React.FC = () => {
       }
     };
   }, []);
-
-  const pollForDeployedUpdate = (prevGeneratedAt: string | undefined, savedSlug: string) => {
-    if (pollTimerRef.current !== null) {
-      window.clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-
-    let attempts = 0;
-    const maxAttempts = 18; // up to ~3 minutes (every 10s)
-
-    pollTimerRef.current = window.setInterval(async () => {
-      attempts += 1;
-      try {
-        const fresh = await fetchLatestIndex();
-        if (fresh.generatedAt !== prevGeneratedAt) {
-          if (pollTimerRef.current !== null) {
-            window.clearInterval(pollTimerRef.current);
-            pollTimerRef.current = null;
-          }
-          setData(fresh);
-          if (fresh.entries.some((e) => e.slug === savedSlug)) {
-            selectTerm(savedSlug);
-          }
-          showToastMessage('最新データを反映しました！');
-          return;
-        }
-      } catch {
-        // Ignore transient network errors while polling
-      }
-
-      if (attempts >= maxAttempts && pollTimerRef.current !== null) {
-        window.clearInterval(pollTimerRef.current);
-        pollTimerRef.current = null;
-      }
-    }, 10000);
-  };
 
   const showToastMessage = (msg: string) => {
     setToast(msg);
@@ -669,15 +684,23 @@ export const App: React.FC = () => {
           initialEntry={editingEntry}
           initialTitle={prefillTitle}
           onClose={() => setModalOpen(false)}
-          onSaved={(newIndex, savedSlug, info) => {
+          onSaved={(newIndex, savedSlug, info, submittedPayload) => {
             setModalOpen(false);
             if (newIndex) {
+              baseIndexRef.current = newIndex;
               setData(newIndex);
               selectTerm(savedSlug);
               showToastMessage(`保存完了: ${info} を更新し、グラフを再構築しました！`);
+            } else if (submittedPayload) {
+              const overlay = createPendingOverlay(savedSlug, submittedPayload);
+              const overlays = savePendingOverlay(overlay);
+              const base = baseIndexRef.current || data;
+              setData(applyOverlaysToIndex(base, overlays));
+              selectTerm(savedSlug);
+              showToastMessage(`「${submittedPayload.title}」を反映しました！（${info}）`);
+              pollUntilPendingSynced();
             } else {
               showToastMessage(`送信完了: ${info}`);
-              pollForDeployedUpdate(data.generatedAt, savedSlug);
             }
           }}
         />
