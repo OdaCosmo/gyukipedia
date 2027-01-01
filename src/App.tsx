@@ -50,11 +50,21 @@ export const App: React.FC = () => {
   const [editingEntry, setEditingEntry] = useState<DictionaryEntry | null>(null);
   const [prefillTitle, setPrefillTitle] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const pollTimerRef = useRef<number | null>(null);
+
+  const fetchLatestIndex = async (): Promise<GyukipediaIndex> => {
+    const res = await fetch(`./data/index.json?t=${Date.now()}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch index: ${res.status}`);
+    }
+    return (await res.json()) as GyukipediaIndex;
+  };
 
   useEffect(() => {
-    fetch('./data/index.json')
-      .then((res) => res.json())
-      .then((json: GyukipediaIndex) => {
+    fetchLatestIndex()
+      .then((json) => {
         setData(json);
         if (json.entries.length > 0) {
           const initial =
@@ -66,7 +76,49 @@ export const App: React.FC = () => {
         }
       })
       .finally(() => setLoading(false));
+
+    return () => {
+      if (pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current);
+      }
+    };
   }, []);
+
+  const pollForDeployedUpdate = (prevGeneratedAt: string | undefined, savedSlug: string) => {
+    if (pollTimerRef.current !== null) {
+      window.clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+
+    let attempts = 0;
+    const maxAttempts = 18; // up to ~3 minutes (every 10s)
+
+    pollTimerRef.current = window.setInterval(async () => {
+      attempts += 1;
+      try {
+        const fresh = await fetchLatestIndex();
+        if (fresh.generatedAt !== prevGeneratedAt) {
+          if (pollTimerRef.current !== null) {
+            window.clearInterval(pollTimerRef.current);
+            pollTimerRef.current = null;
+          }
+          setData(fresh);
+          if (fresh.entries.some((e) => e.slug === savedSlug)) {
+            selectTerm(savedSlug);
+          }
+          showToastMessage('最新データを反映しました！');
+          return;
+        }
+      } catch {
+        // Ignore transient network errors while polling
+      }
+
+      if (attempts >= maxAttempts && pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    }, 10000);
+  };
 
   const showToastMessage = (msg: string) => {
     setToast(msg);
@@ -625,6 +677,7 @@ export const App: React.FC = () => {
               showToastMessage(`保存完了: ${info} を更新し、グラフを再構築しました！`);
             } else {
               showToastMessage(`送信完了: ${info}`);
+              pollForDeployedUpdate(data.generatedAt, savedSlug);
             }
           }}
         />
