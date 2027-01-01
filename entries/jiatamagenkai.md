@@ -5,7 +5,7 @@ aliases:
   - "ジアゲン"
 tags:
   - "学歴・受験"
-updated_at: "2026-12-30"
+updated_at: "2027-01-01"
 ---
 
 ## 定義
