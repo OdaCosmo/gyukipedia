@@ -19,6 +19,7 @@ import { EntryView } from './components/EntryView';
 import { SubmitModal } from './components/SubmitModal';
 import { getTagStyle } from './utils/tags';
 import { getAlphabetGroup, getRomajiSortKey, toRomajiReading } from './utils/romaji';
+import { getDisplayAliases } from './utils/aliases';
 
 type ViewMode = 'dictionary' | 'graph';
 type SortMode = 'alpha' | 'degree' | 'updated';
@@ -433,6 +434,7 @@ export const App: React.FC = () => {
                   {group && <div className="entry-group-header">{group}</div>}
                   {items.map((item) => {
                     const isActive = activeEntry?.slug === item.slug;
+                    const displayAliases = getDisplayAliases(item.title, item.aliases);
                     return (
                       <button
                         key={item.slug}
@@ -441,7 +443,19 @@ export const App: React.FC = () => {
                         onClick={() => selectTerm(item.slug)}
                       >
                         <div className="entry-list-top">
-                          <strong>{item.title}</strong>
+                          <span className="entry-list-title">
+                            <strong>{item.title}</strong>
+                            {displayAliases.length > 0 && (
+                              <span
+                                className="entry-list-alias"
+                                title={`別名: ${displayAliases.join(', ')}`}
+                              >
+                                <span className="entry-list-alias-paren">(</span>
+                                {displayAliases.join(', ')}
+                                <span className="entry-list-alias-paren">)</span>
+                              </span>
+                            )}
+                          </span>
                           <span className="degree-badge" title="関連リンク数">
                             {item.degree}
                           </span>
